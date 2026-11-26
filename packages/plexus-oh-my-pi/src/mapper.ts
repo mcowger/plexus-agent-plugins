@@ -86,7 +86,10 @@ function serverEffortThinking(
 			: {}),
 	};
 }
-export function descriptorToOhMyPiModel(descriptor: PlexusModelDescriptor) {
+export function descriptorToOhMyPiModel(
+	descriptor: PlexusModelDescriptor,
+	options: { useShortNames?: boolean } = {},
+) {
 	let builtinModel: ReturnType<typeof getBundledModel> | undefined;
 	if (descriptor.piProvider && descriptor.piModel) {
 		try {
@@ -193,7 +196,10 @@ export function descriptorToOhMyPiModel(descriptor: PlexusModelDescriptor) {
 	}
 	return {
 		id: descriptor.id,
-		name: descriptor.name,
+		name:
+			options.useShortNames && descriptor.shortName
+				? descriptor.shortName
+				: descriptor.name,
 		api: descriptor.preferredApi as Api,
 		provider: descriptor.provider,
 		baseUrl: descriptor.baseUrl,
@@ -223,5 +229,5 @@ export function convertToOhMyPiModels(
 	baseUrl: string,
 ): ReturnType<typeof descriptorToOhMyPiModel>[] {
 	const descriptors = convertDescriptors(rawModels, baseUrl);
-	return descriptors.map(descriptorToOhMyPiModel);
+	return descriptors.map((descriptor) => descriptorToOhMyPiModel(descriptor));
 }

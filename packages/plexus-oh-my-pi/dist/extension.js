@@ -17747,6 +17747,14 @@ async function saveBaseUrl(baseUrl) {
 `, "utf8");
   cachedConfig = config;
 }
+async function saveUseShortNames(value) {
+  await mkdir(getConfigDir(), { recursive: true });
+  const { defaultModel: _defaultModel, ...existing } = getConfigSync();
+  const config = { ...existing, useShortNames: value };
+  await writeFile(getConfigPath(), `${JSON.stringify(config, null, 2)}
+`, "utf8");
+  cachedConfig = config;
+}
 function getBaseUrlResolution() {
   const config = getConfigSync();
   const apiUrl = resolveStringOption(process.env[ENV_API_URL]);
@@ -17778,6 +17786,9 @@ function getSuppressedModels() {
   const envSuppressed = getEnvSuppressedModels();
   const configSuppressed = parseSuppressionPatterns2(config.suppressModels ?? config.suppress);
   return [...envSuppressed, ...configSuppressed];
+}
+function getUseShortNames() {
+  return getConfigSync().useShortNames === true;
 }
 
 // src/log.ts
@@ -25234,7 +25245,7 @@ function serverEffortThinking(descriptor, builtinThinking) {
     } : {}
   };
 }
-function descriptorToOhMyPiModel(descriptor) {
+function descriptorToOhMyPiModel(descriptor, options = {}) {
   let builtinModel;
   if (descriptor.piProvider && descriptor.piModel) {
     try {
@@ -25291,7 +25302,7 @@ function descriptorToOhMyPiModel(descriptor) {
   }
   return {
     id: descriptor.id,
-    name: descriptor.name,
+    name: options.useShortNames && descriptor.shortName ? descriptor.shortName : descriptor.name,
     api: descriptor.preferredApi,
     provider: descriptor.provider,
     baseUrl: descriptor.baseUrl,
@@ -25364,7 +25375,7 @@ function plexusExtension(pi) {
     await doRefresh(pi, apiKey, ctx);
   });
   pi.registerCommand("plexus", {
-    description: "Plexus provider commands: refresh, status (setup: /login plexus)",
+    description: "Plexus provider commands: refresh, status, short-names (setup: /login plexus)",
     getArgumentCompletions: (prefix) => {
       const subcommands = [
         {
@@ -25376,8 +25387,21 @@ function plexusExtension(pi) {
           value: "status",
           label: "status",
           description: "Show Plexus configuration and catalog status"
+        },
+        {
+          value: "short-names",
+          label: "short-names",
+          description: "Toggle short model names (on|off, default toggle)"
         }
       ];
+      if (prefix.startsWith("short-names ")) {
+        const arg = prefix.slice("short-names ".length);
+        return ["on", "off"].filter((value) => value.startsWith(arg)).map((value) => ({
+          value: `short-names ${value}`,
+          label: value,
+          description: `Turn short names ${value}`
+        }));
+      }
       return prefix.includes(" ") ? null : subcommands.filter((command) => command.value.startsWith(prefix));
     },
     handler: async (args, ctx) => {
@@ -25386,7 +25410,10 @@ function plexusExtension(pi) {
         return handleRefresh(pi, ctx);
       if (sub === "status")
         return handleStatus(ctx);
-      ctx.ui.notify(`Unknown sub-command: "${args}". Use /login plexus, /plexus refresh, or /plexus status.`, "warning");
+      const shortNames = /^short-names(?:\s+(on|off))?$/.exec(sub);
+      if (shortNames)
+        return handleShortNames(pi, ctx, shortNames[1] ?? "");
+      ctx.ui.notify(`Unknown sub-command: "${args}". Use /login plexus, /plexus refresh, /plexus status, or /plexus short-names [on|off].`, "warning");
     }
   });
 }
@@ -25425,6 +25452,17 @@ async function handleRefresh(pi, ctx) {
   ctx.ui.notify("Refreshing Plexus models\u2026", "info");
   await doRefresh(pi, apiKey, ctx);
 }
+async function handleShortNames(pi, ctx, arg) {
+  const next = arg === "" ? !getUseShortNames() : arg === "on";
+  try {
+    await saveUseShortNames(next);
+  } catch (error) {
+    ctx.ui.notify(`Failed to save useShortNames: ${error instanceof Error ? error.message : String(error)}`, "error");
+    return;
+  }
+  ctx.ui.notify(`Plexus short names: ${next ? "on" : "off"}`, "info");
+  await handleRefresh(pi, ctx);
+}
 async function handleStatus(ctx) {
   const baseUrl = getBaseUrlResolution();
   const apiKey = await ctx.modelRegistry.authStorage.getApiKey(PROVIDER_NAME);
@@ -25432,6 +25470,7 @@ async function handleStatus(ctx) {
     `Plexus base URL: ${baseUrl.baseUrl ?? "not configured"} (${baseUrl.source})`,
     `API key: ${describeApiKey(apiKey)}`,
     `Catalog: ${currentModels.length} models (${catalogSource})`,
+    `Short names: ${getUseShortNames() ? "on" : "off"}`,
     "Default model: managed by OMP. Use /model or /models to save the selection there."
   ].join(`
 `), "info");
@@ -25450,7 +25489,8 @@ function describeApiKey(savedApiKey) {
 }
 function mapPlexusModels(apiModels, baseUrl) {
   const suppress = getSuppressedModels();
-  const chat = convertDescriptors(apiModels, baseUrl, suppress).map(descriptorToOhMyPiModel);
+  const mapOptions = { useShortNames: getUseShortNames() };
+  const chat = convertDescriptors(apiModels, baseUrl, suppress).map((descriptor) => descriptorToOhMyPiModel(descriptor, mapOptions));
   const judges = filterSuppressedModels(apiModels.filter((model) => model.id && model.type === "decisions"), suppress).map((model) => ({
     ...descriptorToOhMyPiModel(convertToDescriptor(model, baseUrl)),
     api: "typesafe",

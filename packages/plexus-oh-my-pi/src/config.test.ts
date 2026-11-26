@@ -7,7 +7,13 @@ import {
 	expect,
 	test,
 } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { getAgentDir, setAgentDir } from "@oh-my-pi/pi-utils";
@@ -15,10 +21,12 @@ import {
 	getApiKeyEnvName,
 	getEnvApiKey,
 	getSuppressedModels,
+	getUseShortNames,
 	resetConfigCache,
 	resolveApiKey,
 	resolveConfigTemplate,
 	resolveExplicitApiKey,
+	saveUseShortNames,
 	toPlexusApiBase,
 } from "./config.ts";
 
@@ -210,5 +218,44 @@ describe("apiKeyEnv precedence", () => {
 		writeConfig({ apiKeyEnv: "PLEXUS_API_KEY" });
 		process.env.PLEXUS_API_KEY = "explicit-key";
 		expect(resolveApiKey("stored-key")).toBe("explicit-key");
+	});
+});
+
+describe("saveUseShortNames", () => {
+	function readConfig(): Record<string, unknown> {
+		return JSON.parse(readFileSync(CONFIG_PATH, "utf8"));
+	}
+
+	test("defaults to false", () => {
+		expect(getUseShortNames()).toBe(false);
+	});
+
+	test("persists true and preserves other keys", async () => {
+		writeConfig({ baseUrl: "https://plexus.example.com/v1" });
+		await saveUseShortNames(true);
+		expect(getUseShortNames()).toBe(true);
+		expect(readConfig()).toEqual({
+			baseUrl: "https://plexus.example.com/v1",
+			useShortNames: true,
+		});
+		resetConfigCache();
+		expect(getUseShortNames()).toBe(true);
+	});
+
+	test("false round-trips", async () => {
+		writeConfig({
+			baseUrl: "https://plexus.example.com/v1",
+			useShortNames: true,
+		});
+		await saveUseShortNames(false);
+		expect(getUseShortNames()).toBe(false);
+		resetConfigCache();
+		expect(getUseShortNames()).toBe(false);
+		expect(readConfig().baseUrl).toBe("https://plexus.example.com/v1");
+	});
+
+	test("creates the config file when missing", async () => {
+		await saveUseShortNames(true);
+		expect(readConfig()).toEqual({ useShortNames: true });
 	});
 });

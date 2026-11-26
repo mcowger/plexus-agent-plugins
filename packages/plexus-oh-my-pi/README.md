@@ -17,7 +17,7 @@ Restart Oh My Pi after installing or changing extension configuration.
 2. Run `/plexus refresh` to fetch the model list, or let Oh My Pi refresh it automatically.
 3. Pick a model with `/model` or `/models`.
 
-`/plexus status` reports the effective base URL, whether auth is available, and the catalog state without exposing credentials.
+`/plexus status` reports the effective base URL, whether auth is available, the catalog state, and the short-names setting without exposing credentials. `/plexus short-names [on|off]` toggles short model names and refreshes the catalog.
 
 ## Configuration
 
@@ -56,6 +56,19 @@ omp
 | registered `PLEXUS_API_KEY` env override → host credentials | only the named environment variable; authoritative over the stored credential and `PLEXUS_API_KEY` |
 
 An explicit `apiKeyEnv` is authoritative even when it names `PLEXUS_API_KEY`. Saved credentials remain stored; remove `apiKeyEnv` to restore the default precedence.
+
+### `useShortNames`
+
+Set `useShortNames` to `true` to show each model's server-advertised short name as its display name. It applies to chat models only; judge (decision) models keep their full names. It defaults to `false`.
+
+```json
+{
+	"baseUrl": "https://plexus.example.com",
+	"useShortNames": true
+}
+```
+
+Toggle it without restarting with `/plexus short-names [on|off]` (no argument toggles). The command saves the setting and refreshes the catalog.
 
 ### Native login
 

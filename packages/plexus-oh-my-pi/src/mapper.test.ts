@@ -322,3 +322,41 @@ describe("descriptorToOhMyPiModel", () => {
 		).not.toHaveProperty("thinking");
 	});
 });
+
+describe("descriptorToOhMyPiModel short names", () => {
+	const base = {
+		id: "claude-x",
+		name: "Claude Extra Long Name",
+		preferredApi: "openai-completions" as const,
+		provider: "plexus",
+		baseUrl: "https://plexus.example.com/v1",
+		reasoning: false,
+		input: ["text" as const],
+		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+		contextWindow: 100_000,
+		maxTokens: 8_000,
+	};
+
+	test("uses shortName when enabled and present", () => {
+		const model = descriptorToOhMyPiModel(
+			{ ...base, shortName: "Claude" },
+			{ useShortNames: true },
+		);
+		expect(model.name).toBe("Claude");
+	});
+
+	test("falls back to the full name without a shortName", () => {
+		const model = descriptorToOhMyPiModel(base, { useShortNames: true });
+		expect(model.name).toBe("Claude Extra Long Name");
+	});
+
+	test("keeps the full name by default and when disabled", () => {
+		const descriptor = { ...base, shortName: "Claude" };
+		expect(descriptorToOhMyPiModel(descriptor).name).toBe(
+			"Claude Extra Long Name",
+		);
+		expect(
+			descriptorToOhMyPiModel(descriptor, { useShortNames: false }).name,
+		).toBe("Claude Extra Long Name");
+	});
+});

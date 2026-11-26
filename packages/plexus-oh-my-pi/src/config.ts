@@ -28,6 +28,8 @@ interface PlexusConfig {
 	apiKeyEnv?: string;
 	suppressModels?: string | string[];
 	suppress?: string | string[];
+	/** Show each model's server-advertised `short_name` as its display name. */
+	useShortNames?: boolean;
 }
 
 const normalizeRoot = (raw: string): string => raw.trim().replace(/\/+$/, "");
@@ -180,6 +182,19 @@ export async function saveBaseUrl(baseUrl: string): Promise<void> {
 	cachedConfig = config;
 }
 
+export async function saveUseShortNames(value: boolean): Promise<void> {
+	await mkdir(getConfigDir(), { recursive: true });
+	const { defaultModel: _defaultModel, ...existing } =
+		getConfigSync() as PlexusConfig & { defaultModel?: unknown };
+	const config: PlexusConfig = { ...existing, useShortNames: value };
+	await writeFile(
+		getConfigPath(),
+		`${JSON.stringify(config, null, 2)}\n`,
+		"utf8",
+	);
+	cachedConfig = config;
+}
+
 export type BaseUrlSource =
 	"PLEXUS_API_URL" | "PLEXUS_BASE_URL" | "saved" | "none";
 
@@ -239,4 +254,9 @@ export function getSuppressedModels(): string[] {
 		config.suppressModels ?? config.suppress,
 	);
 	return [...envSuppressed, ...configSuppressed];
+}
+
+/** True when `useShortNames` is enabled in config.json. */
+export function getUseShortNames(): boolean {
+	return getConfigSync().useShortNames === true;
 }
