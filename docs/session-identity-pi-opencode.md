@@ -1,9 +1,11 @@
 # Session identity for the Pi and OpenCode plugins
 
-Status: **not started.** The Oh My Pi plugin (`plexus-oh-my-pi`) stamps a
-session identity into every Plexus request so sub-agents group under one
-conversation in the Plexus Sessions page. Pi and OpenCode are held until omp is
-settled; omp now is, so this is the remaining plugin work.
+Status: **implemented for Pi and OpenCode, pending live verification.** The Oh
+My Pi plugin (`plexus-oh-my-pi`) stamps a session identity into every Plexus
+request body. Pi and OpenCode instead send the same identity as
+`x-plexus-*` **headers** — both hosts have a real per-request header hook, so
+neither needs a body stamp and neither carries the passthrough risk. What is
+left is a live run against a dev Plexus (see "Live verification" below).
 
 ## The contract (already implemented for omp)
 
@@ -41,85 +43,83 @@ param with a 400.
 stamping on a server capability flag. This applies to Pi and OpenCode exactly as
 it applied to omp.
 
-## What each host offers
+## What each host offers (implemented)
 
-Verified against the installed type packages, not assumed.
+Verified against the installed type packages and the host sources.
 
 ### Pi (`plexus-pi`, `@earendil-works/pi-coding-agent` 0.99.0)
 
-Pi is the easier of the two because it has a **real per-request header hook**:
+Pi has a **real per-request header hook**, which is what the plugin uses:
 
 - `before_provider_headers` — `ExtensionHandler<BeforeProviderHeadersEvent>`,
   where the event is `{ type, headers: ProviderHeaders }` and the handler may
-  mutate `headers`. This means Pi can send the identity as the **explicit
-  headers** (`x-plexus-session-id` / `x-plexus-agent-id`) that Plexus already
-  honors, with **no body stamp and no passthrough risk at all**. This is the
-  preferred route for Pi.
-- `before_provider_request` — already used by the plugin for service-tier and
-  thinking injection; it can replace the payload, so a body stamp is also
-  possible here if headers are ever unavailable.
-- `ctx.sessionManager` is a `ReadonlySessionManager` exposing `getSessionId()`,
-  `getSessionFile()`, and `getHeader(): SessionHeader | null`, so the same
-  root-walk logic as omp applies. `SessionHeader` carries `parentSession`.
-- The plugin already has a `before_provider_request` handler
-  (`packages/plexus-pi/src/extension.ts`) and a `session_start` handler, so the
-  wiring points exist.
+  mutate `headers` in place (the return value is ignored; a `null` value
+  deletes a header). The plugin sets `x-plexus-session-id` and
+  `x-plexus-agent-id` here, scoped to the plexus provider via `ctx.model`.
+  **No body stamp, no passthrough risk.**
+- Identity resolution happens in `session_start`: pi records
+  `parentSession` in the session header for child sessions, so the plugin
+  resolves the root from that single link (an ancestor chain beyond one hop is
+  opaque to the session's own header, so a grandchild's root is its parent —
+  pi's own header only names the immediate parent).
+- `ctx.sessionManager` exposes `getHeader(): SessionHeader | null` with
+  `parentSession`, alongside `getSessionId()`.
+- The header hook fires for every provider request, including compaction and
+  title-generation calls, so all of a session's Plexus traffic carries the
+  identity.
 
-Recommended approach for Pi: prefer `before_provider_headers` to set the two
-`x-plexus-*` headers. Fall back to the body stamp only if the header hook proves
-unavailable on some path. Reuse the root-walk/id logic from
-`plexus-oh-my-pi/src/session-identity.ts`.
+Implementation: `packages/plexus-pi/src/extension.ts` (`session_start`
+resolution + `before_provider_headers` handler), tests in
+`extension.test.ts` ("session identity headers").
 
 ### OpenCode (`plexus-opencode-v2`, `@opencode/plugin` 2.0.26, V2 API)
 
-OpenCode V2 exposes per-session hooks but **no header-mutation hook**:
+OpenCode V2 has a header-mutation hook too — an earlier revision of this doc
+wrongly said it did not:
 
-- `ctx.session.hook("http.request", handler)` — the event is
-  `SessionHttpRequest { sessionID, agent, model, kind, request: Request }`. The
-  `request` is a `Request`; its headers are not a separately mutable map on the
-  event, so injecting headers here is not straightforward.
-- `ctx.session.hook("context", ...)` and `"compaction"` mutate
-  `event.options` (request options), already used for service tier and context
-  budget. Whether these can carry a header or a body field needs confirmation.
-- Sessions carry `parentID` in the schema (`@opencode/schema`
-  `session-event.d.ts`), and `ctx.session.get({ sessionID })` is available, so a
-  parent/root id can be derived — but the exact shape returned by `session.get`
-  in the running OpenCode build is **not yet verified**.
-- The plugin's existing hooks are scoped to the plexus provider
-  (`plexusScope = { providerID: PLEXUS_PROVIDER_ID }`), which is the right place
-  to add identity injection.
+- `ctx.session.hook("model.request", handler)` — the event is
+  `SessionModelRequest { sessionID, agent, model, kind, baseURL?, headers }`
+  with a **mutable `headers: Record<string, string>`**. The plugin sets the
+  two `x-plexus-*` headers here, scoped to the plexus provider
+  (`plexusScope = { providerID: PLEXUS_PROVIDER_ID }`). **No body stamp.**
+- `session.get` returns `SessionInfo` with an optional `parentID`, set for
+  sub-agent sessions by the core task tool (`packages/core/src/tool/plugin/
+subagent.ts` in the opencode repo). The plugin walks the parentID chain to
+  the root, capped and cycle-safe, and caches the resolution per session; a
+  session that cannot be read (deleted mid-flight) leaves the request
+  unstamped rather than guessing.
+- `http.request` also exists (`SessionHttpRequest` with a `Request`), but
+  `model.request` is the cleaner header surface; `http.request` remains used
+  for service-tier body injection.
 
-Recommended approach for OpenCode: first confirm whether the `context`/
-`compaction` hook options or the `http.request` `Request` can carry either the
-`x-plexus-*` headers or a body field. If a body field is the only option, the
-deploy-order requirement above applies in full. If headers are reachable, prefer
-them. Do not ship until a live OpenCode run confirms grouping, the same way omp
-was verified.
+Implementation: `packages/plexus-opencode-v2/src/plugin.ts`
+(`resolveSessionRoot` + `model.request` hook) and `src/session-identity.ts`
+(thin wrapper over the shared chain walk), tests in `plugin.setup.test.ts`
+("session identity headers").
 
-## Shared work regardless of host
+## Shared identity logic
 
-1. **Extract the identity logic.** `plexus-oh-my-pi/src/session-identity.ts`
-   (root walk, `cleanId`, `stampPayload`) is host-agnostic apart from the
-   `ReadonlySessionManager` type and the `stampableApi` gate. Consider moving it
-   to `plexus-models` or a shared internal package so Pi and OpenCode reuse it
-   instead of copying. Note the repo rule that host packages import
-   `plexus-models` by relative path, and `plexus-models` must stay free of host
-   framework imports — so a shared module must not import pi/opencode types.
-2. **Per-host stampable-api gate.** omp only fires `onPayload` for
-   `openai-completions`, `openai-responses`, and `anthropic-messages`. Confirm
-   which APIs Pi and OpenCode actually put on the wire for Plexus models before
-   assuming the stamp (or headers) reach them.
-3. **Tests.** Each host package has colocated `*.test.ts` files run by
-   `bun test`. Add identity tests mirroring
-   `plexus-oh-my-pi/src/session-identity.test.ts` and
-   `extension-session-stamp.test.ts`.
-4. **Live verification.** Reproduce the omp verification: run the host against a
-   dev Plexus with a task/subagent spawn, confirm one session with the expected
-   agent lanes, and confirm no `x_plexus` leak into upstream bodies.
+The chain walk, id cleaning, and header setting live in
+`packages/plexus-oh-my-pi/src/session-identity.ts`
+(`resolvePlexusIdentityFromChain`, `setPlexusIdentityHeaders`,
+`PLEXUS_SESSION_HEADER_NAME`/`PLEXUS_AGENT_HEADER_NAME`). Both Pi and
+OpenCode import it by relative path. This does not violate the
+`plexus-models`-stays-host-free rule: the module's only runtime imports are
+`node:fs`/`node:path`, and its host types (`ReadonlySessionManager`, `Model`)
+are `import type` only, so it bundles cleanly into either host. It is _not_
+in `plexus-models` because that package is the host-agnostic data layer and
+this is adapter plumbing.
 
-## Out of scope until omp is confirmed in production
+## Live verification (remaining)
 
-- The `x-plexus-*` header path is already honored by Plexus, so a host with a
-  header hook (Pi) needs no server change beyond the already-planned
-  `takeSessionIdentity` deploy.
+Reproduce the omp verification for each host: run it against a dev Plexus with
+a task/subagent spawn, confirm one session with the expected agent lanes in
+the Sessions page, and confirm the `x-plexus-*` headers arrive (they are
+headers, so there is no body to leak into). The Plexus-side
+`takeSessionIdentity` deploy is **not** required for the header path — Plexus
+already honors explicit `x-plexus-*` headers — but grouping still needs a
+server whose Sessions page keys on them.
+
+## Out of scope
+
 - Do not unarchive or touch `packages/deprecated/plexus-opencode` (V1).

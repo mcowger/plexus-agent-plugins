@@ -355,6 +355,136 @@ describe("createPolicyHost", () => {
 	});
 });
 
+describe("session identity headers", () => {
+	const ROOT_ID = "01a2495c-8f42-75a7-9bc8-75d3a941f287";
+	const AGENT_ID = "01a249ad-e3a4-7000-8000-00000000000e";
+	let agentDir: string;
+	let savedApiKey: string | undefined;
+
+	beforeEach(() => {
+		agentDir = mkdtempSync(join(tmpdir(), "plexus-pi-identity-"));
+		process.env.PI_CODING_AGENT_DIR = agentDir;
+		// The ambient PLEXUS_API_KEY makes the extension register an extra
+		// session_start handler that throws without a full registry mock.
+		savedApiKey = process.env.PLEXUS_API_KEY;
+		delete process.env.PLEXUS_API_KEY;
+		resetConfigCache();
+	});
+
+	afterEach(() => {
+		if (savedApiKey !== undefined) process.env.PLEXUS_API_KEY = savedApiKey;
+		delete process.env.PI_CODING_AGENT_DIR;
+		resetConfigCache();
+		rmSync(agentDir, { recursive: true, force: true });
+	});
+
+	function loadExtension() {
+		const handlers = new Map<
+			string,
+			Array<(event: unknown, ctx: unknown) => unknown>
+		>();
+		const pi = {
+			events: { on: () => () => {}, emit: () => {} },
+			on: (
+				event: string,
+				handler: (event: unknown, ctx: unknown) => unknown,
+			) => {
+				handlers.set(event, [...(handlers.get(event) ?? []), handler]);
+			},
+			registerProvider: () => {},
+			registerCommand: () => {},
+			setModel: async () => true,
+		} as unknown as ExtensionAPI;
+		plexusExtension(pi);
+		return handlers;
+	}
+
+	function sessionCtx(sessionId: string, parentSession: string | undefined) {
+		return {
+			model: { provider: "plexus", id: "m", contextWindow: 1_000 },
+			modelRegistry: { getProvider: () => undefined, find: () => undefined },
+			sessionManager: {
+				getSessionId: () => sessionId,
+				getHeader: () => ({
+					type: "session",
+					id: sessionId,
+					timestamp: "",
+					cwd: "/",
+					parentSession,
+				}),
+			},
+		};
+	}
+
+	/**
+	 * Fires every handler registered for an event. The extension may register
+	 * more than one session_start handler (e.g. the env-api-key override), and
+	 * the identity handler is not necessarily first.
+	 */
+	async function fireAll(
+		handlers: Map<string, Array<(event: unknown, ctx: unknown) => unknown>>,
+		event: string,
+		ctx: unknown,
+	) {
+		for (const handler of handlers.get(event) ?? []) {
+			await handler({}, ctx);
+		}
+	}
+
+	test("session_start resolves a sub-agent identity from parentSession", async () => {
+		const handlers = loadExtension();
+		await fireAll(handlers, "session_start", sessionCtx(AGENT_ID, ROOT_ID));
+		const headers: Record<string, string | null> = {};
+		const headerHandler = handlers.get("before_provider_headers")?.[0];
+		expect(headerHandler).toBeDefined();
+		await headerHandler?.(
+			{ type: "before_provider_headers", headers },
+			{ model: { provider: "plexus", id: "m" } },
+		);
+		expect(headers).toEqual({
+			"x-plexus-session-id": ROOT_ID,
+			"x-plexus-agent-id": AGENT_ID,
+		});
+	});
+
+	test("a root session stamps session_id only", async () => {
+		const handlers = loadExtension();
+		await fireAll(handlers, "session_start", sessionCtx(ROOT_ID, undefined));
+
+		const headers: Record<string, string | null> = {};
+		await handlers.get("before_provider_headers")?.[0]?.(
+			{ type: "before_provider_headers", headers },
+			{ model: { provider: "plexus", id: "m" } },
+		);
+		expect(headers).toEqual({ "x-plexus-session-id": ROOT_ID });
+	});
+
+	test("non-plexus models never see identity headers", async () => {
+		const handlers = loadExtension();
+		await fireAll(handlers, "session_start", sessionCtx(AGENT_ID, ROOT_ID));
+
+		const headers: Record<string, string | null> = {};
+		await handlers.get("before_provider_headers")?.[0]?.(
+			{ type: "before_provider_headers", headers },
+			{
+				model: { provider: "openai", id: "gpt-5", contextWindow: 1_000 },
+				sessionManager: { getSessionId: () => AGENT_ID, getHeader: () => null },
+			},
+		);
+		expect(headers).toEqual({});
+	});
+
+	test("no session_start means no identity and no headers", async () => {
+		const handlers = loadExtension();
+		const headers: Record<string, string | null> = {};
+		await handlers.get("before_provider_headers")?.[0]?.(
+			{ type: "before_provider_headers", headers },
+			sessionCtx(AGENT_ID, ROOT_ID),
+		);
+		expect(headers).toEqual({});
+	});
+});
+
 describe("cross-session policy isolation", () => {
 	let agentDir: string;
 

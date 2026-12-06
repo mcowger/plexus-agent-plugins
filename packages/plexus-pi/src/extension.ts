@@ -58,6 +58,11 @@ import {
 import type { ContextPolicy } from "./context-policy.ts";
 import { normalizeMalformedFunctionCall } from "./gemini-malformed-retry.ts";
 import { log } from "./log.ts";
+import {
+	resolvePlexusIdentityFromChain,
+	type PlexusSessionIdentity,
+	setPlexusIdentityHeaders,
+} from "../../plexus-oh-my-pi/src/session-identity.ts";
 import { descriptorToPiModel, MINIMUM_OUTPUT_TOKENS } from "./mapper.ts";
 import { createPlexuspiControl } from "./paseo-control/control.ts";
 import {
@@ -105,6 +110,12 @@ interface PlexusInstanceState {
 	/** This session's active model, from its own session/model events only. */
 	activeModel: Model<Api> | undefined;
 	registry: ModelRegistry | undefined;
+	/**
+	 * Plexus identity for this session, resolved from the session header's
+	 * parentSession link on session_start. `undefined` means stamping is off
+	 * (no session file yet, e.g. before the first message).
+	 */
+	identity: PlexusSessionIdentity | undefined;
 }
 
 export function enforceMinimumOutputTokens(payload: unknown): unknown {
@@ -501,6 +512,7 @@ export default function plexusExtension(pi: ExtensionAPI): void {
 		policy: undefined,
 		activeModel: undefined,
 		registry: undefined,
+		identity: undefined,
 	};
 	const host = createPolicyHost({
 		getActiveModel: () => state.activeModel,
@@ -543,6 +555,21 @@ export default function plexusExtension(pi: ExtensionAPI): void {
 	pi.on("session_start", (_event, ctx) => {
 		state.registry = ctx.modelRegistry;
 		state.activeModel = ctx.model;
+		const header = ctx.sessionManager?.getHeader?.();
+		if (header && ctx.sessionManager?.getSessionId) {
+			const sessionId = ctx.sessionManager.getSessionId();
+			state.identity = resolvePlexusIdentityFromChain(sessionId, (id) =>
+				// Only the current session's own header can name its parent;
+				// ancestors are opaque to this session.
+				id === header.id ? header.parentSession : undefined,
+			);
+			log("session identity resolved", {
+				sessionId,
+				root: state.identity?.sessionId,
+				agentId: state.identity?.agentId,
+				parentSession: header.parentSession,
+			});
+		}
 		void state.policy?.reconcile();
 	});
 	pi.on("model_select", (event, ctx) => {
@@ -565,6 +592,15 @@ export default function plexusExtension(pi: ExtensionAPI): void {
 		);
 		const next = enforceMinimumOutputTokens(withThinking);
 		return next === event.payload ? undefined : next;
+	});
+
+	// The identity rides as headers, not the body: pi's header hook fires for
+	// every provider request and Plexus already honors x-plexus-*, so there is
+	// no passthrough risk. Scoped to the plexus provider via the active model,
+	// which before_provider_request records for this session's own requests.
+	pi.on("before_provider_headers", (event, ctx) => {
+		if (ctx.model?.provider !== PROVIDER_NAME) return;
+		setPlexusIdentityHeaders(event.headers, state.identity);
 	});
 
 	log("startup", {

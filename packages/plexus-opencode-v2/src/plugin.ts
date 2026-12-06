@@ -36,6 +36,11 @@ import {
 	SessionPolicyStore,
 	withServiceTier,
 } from "./session-policy.ts";
+import {
+	type PlexusSessionIdentity,
+	resolveIdentity,
+	setPlexusIdentityHeaders,
+} from "./session-identity.ts";
 import { apiBase, modelsUrl } from "./url.ts";
 
 type Context = Plugin.Context;
@@ -48,6 +53,48 @@ type Context = Plugin.Context;
 function errorMessage(e: unknown): string {
 	return e instanceof Error ? e.message : String(e);
 }
+
+/**
+ * Walks the session's parentID chain to the root via `session.get`. The core
+ * task tool sets `parentID` on sub-agent sessions; a root session has none.
+ * The walk is capped and self-references stop it, so a broken chain cannot
+ * loop. Returns undefined when the session cannot be resolved (e.g. deleted
+ * mid-flight), which simply leaves the request unstamped.
+ */
+async function resolveSessionRoot(
+	ctx: Context,
+	sessionID: string,
+): Promise<PlexusSessionIdentity | undefined> {
+	const parentOf = async (id: string): Promise<string | undefined | null> => {
+		try {
+			const info = await ctx.session.get({ sessionID: id as never });
+			// null means "readable, but no parent" (a root); undefined means
+			// the session could not be read at all.
+			return info === undefined ? undefined : (info.parentID ?? null);
+		} catch {
+			return undefined;
+		}
+	};
+	// Collect the chain first, then resolve with the synchronous shared walk.
+	// A parent already seen means a cycle; stop rather than loop. A session
+	// that cannot be read at all (deleted mid-flight) resolves to nothing.
+	const parents = new Map<string, string>();
+	const seen = new Set<string>();
+	let current = sessionID;
+	for (let depth = 0; depth < MAX_IDENTITY_DEPTH; depth++) {
+		if (seen.has(current)) break;
+		seen.add(current);
+		const parent = await parentOf(current);
+		if (parent === undefined) return undefined;
+		if (parent === null) break;
+		parents.set(current, parent);
+		current = parent;
+	}
+	return resolveIdentity(sessionID, (id) => parents.get(id));
+}
+
+/** Cap on the parentID walk; matches the shared chain walk's cap. */
+const MAX_IDENTITY_DEPTH = 8;
 
 // ---------------------------------------------------------------------------
 // Refresh state (module-scoped, mirrors the V1 adapter)
@@ -651,6 +698,31 @@ export default Plugin.define({
 				if (tier === null) return;
 				const replacement = await withServiceTier(event.request, tier);
 				if (replacement) event.request = replacement;
+			},
+			plexusScope,
+		);
+		// Session identity rides as headers, not the body: `model.request` fires
+		// before the provider HTTP call with mutable headers, and Plexus already
+		// honors x-plexus-*, so there is no passthrough risk. The root is the
+		// top of the session's parentID chain (set for sub-agent sessions by
+		// the core task tool); resolutions are cached per session and a failed
+		// lookup is not retried, so a broken chain cannot hot-loop.
+		const identityCache = new Map<string, PlexusSessionIdentity | undefined>();
+		await ctx.session.hook(
+			"model.request",
+			async (event) => {
+				let identity = identityCache.get(event.sessionID);
+				if (identity === undefined && !identityCache.has(event.sessionID)) {
+					try {
+						identity = await resolveSessionRoot(ctx, event.sessionID);
+					} catch (e) {
+						log.warn(
+							`Session identity resolution failed for ${event.sessionID}: ${errorMessage(e)}`,
+						);
+					}
+					identityCache.set(event.sessionID, identity);
+				}
+				setPlexusIdentityHeaders(event.headers, identity);
 			},
 			plexusScope,
 		);

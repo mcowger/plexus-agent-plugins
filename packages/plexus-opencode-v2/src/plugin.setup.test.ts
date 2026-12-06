@@ -185,7 +185,13 @@ function createHarness(options: Record<string, unknown>): {
 				synthetic: async (input: Record<string, unknown>) => {
 					syntheticCalls.push(input);
 				},
-				hook: async () => ({ dispose: async () => {} }),
+				hook: async (
+					name: string,
+					handler: (event: Record<string, unknown>) => unknown,
+				) => {
+					hookCalls.push({ name, handler });
+					return { dispose: async () => {} };
+				},
 			},
 			event: {
 				subscribe: () => ({
@@ -201,6 +207,90 @@ function createHarness(options: Record<string, unknown>): {
 		records: provider.records,
 	};
 }
+
+/** Session parentID chain used by the identity tests; keyed by session id. */
+const sessionParents = new Map<string, string | undefined>();
+
+/** Hooks registered via ctx.session.hook during the last setup. */
+const hookCalls: Array<{
+	name: string;
+	handler: (event: Record<string, unknown>) => unknown;
+}> = [];
+
+describe("session identity headers", () => {
+	const ROOT_ID = "ses_root01";
+	const AGENT_ID = "ses_agent01";
+
+	beforeEach(() => {
+		sessionParents.clear();
+		hookCalls.length = 0;
+	});
+	afterEach(() => {
+		sessionParents.clear();
+		hookCalls.length = 0;
+	});
+
+	function identityHarness(): Plugin.Context {
+		const { ctx } = createHarness({});
+		(ctx.session as Record<string, unknown>).get = async (input: {
+			sessionID: string;
+		}) => {
+			if (!sessionParents.has(input.sessionID)) {
+				throw new Error(`session not found: ${input.sessionID}`);
+			}
+			return {
+				id: input.sessionID,
+				parentID: sessionParents.get(input.sessionID),
+			};
+		};
+		return ctx;
+	}
+
+	async function fireModelRequest(
+		ctx: Plugin.Context,
+		sessionID: string,
+	): Promise<Record<string, string>> {
+		await plugin.setup(ctx);
+		const entry = hookCalls.find((h) => h.name === "model.request");
+		expect(entry).toBeDefined();
+		const headers: Record<string, string> = {};
+		await entry?.handler({ sessionID, headers } as never);
+		return headers;
+	}
+
+	test("a sub-agent session stamps root and agent headers", async () => {
+		sessionParents.set(AGENT_ID, ROOT_ID);
+		sessionParents.set(ROOT_ID, undefined);
+		const headers = await fireModelRequest(identityHarness(), AGENT_ID);
+		expect(headers).toEqual({
+			"x-plexus-session-id": ROOT_ID,
+			"x-plexus-agent-id": AGENT_ID,
+		});
+	});
+
+	test("a root session stamps session_id only", async () => {
+		sessionParents.set(ROOT_ID, undefined);
+		const headers = await fireModelRequest(identityHarness(), ROOT_ID);
+		expect(headers).toEqual({ "x-plexus-session-id": ROOT_ID });
+	});
+
+	test("a missing session leaves headers untouched", async () => {
+		const headers = await fireModelRequest(identityHarness(), "ses_gone");
+		expect(headers).toEqual({});
+	});
+
+	test("a multi-level chain resolves to the root", async () => {
+		const mid = "ses_mid01";
+		sessionParents.set(AGENT_ID, mid);
+		sessionParents.set(mid, ROOT_ID);
+		sessionParents.set(ROOT_ID, undefined);
+		const headers = await fireModelRequest(identityHarness(), AGENT_ID);
+		expect(headers).toEqual({
+			"x-plexus-session-id": ROOT_ID,
+			"x-plexus-agent-id": AGENT_ID,
+		});
+	});
+});
 
 // ---------------------------------------------------------------------------
 // Setup / teardown

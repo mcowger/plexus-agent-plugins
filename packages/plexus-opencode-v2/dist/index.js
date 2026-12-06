@@ -925,10 +925,76 @@ function placeholderModel() {
   };
 }
 
+// ../plexus-oh-my-pi/src/session-identity.ts
+var MAX_ID_LENGTH = 255;
+var MAX_ROOT_DEPTH = 8;
+function cleanId(value) {
+  const trimmed = value.trim();
+  return trimmed.length > 0 && trimmed.length <= MAX_ID_LENGTH ? trimmed : undefined;
+}
+var PLEXUS_SESSION_HEADER_NAME = "x-plexus-session-id";
+var PLEXUS_AGENT_HEADER_NAME = "x-plexus-agent-id";
+function resolvePlexusIdentityFromChain(sessionId, getParent) {
+  const agent = cleanId(sessionId);
+  if (!agent)
+    return;
+  let root = agent;
+  let current = agent;
+  for (let depth = 0;depth < MAX_ROOT_DEPTH; depth++) {
+    const parent = getParent(current);
+    const cleaned = parent ? cleanId(parent) : undefined;
+    if (!cleaned || cleaned === current)
+      break;
+    current = cleaned;
+    root = cleaned;
+  }
+  return root === agent ? { sessionId: agent } : { sessionId: root, agentId: agent };
+}
+function setPlexusIdentityHeaders(headers, identity) {
+  if (!identity || typeof headers !== "object" || headers === null)
+    return;
+  headers[PLEXUS_SESSION_HEADER_NAME] = identity.sessionId;
+  if (identity.agentId) {
+    headers[PLEXUS_AGENT_HEADER_NAME] = identity.agentId;
+  }
+}
+
+// src/session-identity.ts
+function resolveIdentity(sessionId, getParent) {
+  return resolvePlexusIdentityFromChain(sessionId, getParent);
+}
+
 // src/plugin.ts
 function errorMessage(e) {
   return e instanceof Error ? e.message : String(e);
 }
+async function resolveSessionRoot(ctx, sessionID) {
+  const parentOf = async (id) => {
+    try {
+      const info = await ctx.session.get({ sessionID: id });
+      return info === undefined ? undefined : info.parentID ?? null;
+    } catch {
+      return;
+    }
+  };
+  const parents = new Map;
+  const seen = new Set;
+  let current = sessionID;
+  for (let depth = 0;depth < MAX_IDENTITY_DEPTH; depth++) {
+    if (seen.has(current))
+      break;
+    seen.add(current);
+    const parent = await parentOf(current);
+    if (parent === undefined)
+      return;
+    if (parent === null)
+      break;
+    parents.set(current, parent);
+    current = parent;
+  }
+  return resolveIdentity(sessionID, (id) => parents.get(id));
+}
+var MAX_IDENTITY_DEPTH = 8;
 var lastRefresh = null;
 var inFlightRefresh = null;
 function toModelInfo(models) {
@@ -1312,6 +1378,19 @@ var plugin_default = Plugin.define({
       const replacement = await withServiceTier(event.request, tier);
       if (replacement)
         event.request = replacement;
+    }, plexusScope);
+    const identityCache = new Map;
+    await ctx.session.hook("model.request", async (event) => {
+      let identity = identityCache.get(event.sessionID);
+      if (identity === undefined && !identityCache.has(event.sessionID)) {
+        try {
+          identity = await resolveSessionRoot(ctx, event.sessionID);
+        } catch (e) {
+          log.warn(`Session identity resolution failed for ${event.sessionID}: ${errorMessage(e)}`);
+        }
+        identityCache.set(event.sessionID, identity);
+      }
+      setPlexusIdentityHeaders(event.headers, identity);
     }, plexusScope);
     (async () => {
       let pending = null;

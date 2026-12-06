@@ -150,3 +150,52 @@ function cleanId(value: string): string | undefined {
 		? trimmed
 		: undefined;
 }
+
+/** Header names Plexus honors (see the backend's session-identity util). */
+export const PLEXUS_SESSION_HEADER_NAME = "x-plexus-session-id";
+export const PLEXUS_AGENT_HEADER_NAME = "x-plexus-agent-id";
+
+/**
+ * Resolves the Plexus identity from a parent-link chain instead of the file
+ * layout: pi records `parentSession` in the session header and OpenCode
+ * exposes `parentID` via `session.get`, so those hosts walk the chain to the
+ * root themselves. The root is the top of the chain; the agent id is the
+ * session's own id whenever it differs from the root. `undefined` means
+ * stamping is off. `getParent` returns the parent session id or undefined;
+ * it is called at most MAX_ROOT_DEPTH times.
+ */
+export function resolvePlexusIdentityFromChain(
+	sessionId: string,
+	getParent: (id: string) => string | undefined,
+): PlexusSessionIdentity | undefined {
+	const agent = cleanId(sessionId);
+	if (!agent) return undefined;
+	let root = agent;
+	let current: string | undefined = agent;
+	for (let depth = 0; depth < MAX_ROOT_DEPTH; depth++) {
+		const parent = getParent(current);
+		const cleaned = parent ? cleanId(parent) : undefined;
+		if (!cleaned || cleaned === current) break;
+		current = cleaned;
+		root = cleaned;
+	}
+	return root === agent
+		? { sessionId: agent }
+		: { sessionId: root, agentId: agent };
+}
+
+/**
+ * Sets the Plexus identity headers on a mutable header record. Only writes
+ * when the identity is present and the record is an object; values are
+ * overwritten so a stale identity can never survive a session switch.
+ */
+export function setPlexusIdentityHeaders(
+	headers: Record<string, string | null>,
+	identity: PlexusSessionIdentity | undefined,
+): void {
+	if (!identity || typeof headers !== "object" || headers === null) return;
+	headers[PLEXUS_SESSION_HEADER_NAME] = identity.sessionId;
+	if (identity.agentId) {
+		headers[PLEXUS_AGENT_HEADER_NAME] = identity.agentId;
+	}
+}

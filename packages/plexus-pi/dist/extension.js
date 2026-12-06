@@ -635,6 +635,40 @@ function normalizeMalformedFunctionCall(message, providerName) {
   return { message: { ...message, errorMessage: NORMALIZED_MESSAGE } };
 }
 
+// ../plexus-oh-my-pi/src/session-identity.ts
+var MAX_ID_LENGTH = 255;
+var MAX_ROOT_DEPTH = 8;
+function cleanId(value) {
+  const trimmed = value.trim();
+  return trimmed.length > 0 && trimmed.length <= MAX_ID_LENGTH ? trimmed : undefined;
+}
+var PLEXUS_SESSION_HEADER_NAME = "x-plexus-session-id";
+var PLEXUS_AGENT_HEADER_NAME = "x-plexus-agent-id";
+function resolvePlexusIdentityFromChain(sessionId, getParent) {
+  const agent = cleanId(sessionId);
+  if (!agent)
+    return;
+  let root = agent;
+  let current = agent;
+  for (let depth = 0;depth < MAX_ROOT_DEPTH; depth++) {
+    const parent = getParent(current);
+    const cleaned = parent ? cleanId(parent) : undefined;
+    if (!cleaned || cleaned === current)
+      break;
+    current = cleaned;
+    root = cleaned;
+  }
+  return root === agent ? { sessionId: agent } : { sessionId: root, agentId: agent };
+}
+function setPlexusIdentityHeaders(headers, identity) {
+  if (!identity || typeof headers !== "object" || headers === null)
+    return;
+  headers[PLEXUS_SESSION_HEADER_NAME] = identity.sessionId;
+  if (identity.agentId) {
+    headers[PLEXUS_AGENT_HEADER_NAME] = identity.agentId;
+  }
+}
+
 // src/mapper.ts
 import {
   getModel
@@ -7391,7 +7425,8 @@ function plexusExtension(pi) {
     catalogSource: "none",
     policy: undefined,
     activeModel: undefined,
-    registry: undefined
+    registry: undefined,
+    identity: undefined
   };
   const host = createPolicyHost({
     getActiveModel: () => state.activeModel,
@@ -7422,6 +7457,17 @@ function plexusExtension(pi) {
   pi.on("session_start", (_event, ctx) => {
     state.registry = ctx.modelRegistry;
     state.activeModel = ctx.model;
+    const header = ctx.sessionManager?.getHeader?.();
+    if (header && ctx.sessionManager?.getSessionId) {
+      const sessionId = ctx.sessionManager.getSessionId();
+      state.identity = resolvePlexusIdentityFromChain(sessionId, (id) => id === header.id ? header.parentSession : undefined);
+      log("session identity resolved", {
+        sessionId,
+        root: state.identity?.sessionId,
+        agentId: state.identity?.agentId,
+        parentSession: header.parentSession
+      });
+    }
     state.policy?.reconcile();
   });
   pi.on("model_select", (event, ctx) => {
@@ -7437,6 +7483,11 @@ function plexusExtension(pi) {
     const withThinking = normalizeGoogleThinkingConfig(withTier, ctx.model, ctx.thinkingLevel ?? getSessionThinkingLevel(pi));
     const next = enforceMinimumOutputTokens(withThinking);
     return next === event.payload ? undefined : next;
+  });
+  pi.on("before_provider_headers", (event, ctx) => {
+    if (ctx.model?.provider !== PROVIDER_NAME)
+      return;
+    setPlexusIdentityHeaders(event.headers, state.identity);
   });
   log("startup", {
     baseUrl: startupBaseUrl,
