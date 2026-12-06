@@ -26,7 +26,7 @@
  *   /plexus status  — show effective configuration and catalog state
  */
 
-import type { Api, OAuthLoginCallbacks } from "@oh-my-pi/pi-ai";
+import type { Api, Model, OAuthLoginCallbacks } from "@oh-my-pi/pi-ai";
 // Type-only — erased at runtime, never resolved by the module loader
 import type {
 	ExtensionAPI,
@@ -34,7 +34,9 @@ import type {
 	ExtensionContext,
 	ProviderConfig,
 	ProviderModelConfig,
+	ReadonlySessionManager,
 } from "@oh-my-pi/pi-coding-agent";
+import type { PlexusSessionIdentity } from "./session-identity.ts";
 import {
 	convertDescriptors,
 	convertToDescriptor,
@@ -58,6 +60,11 @@ import {
 import { log } from "./log.ts";
 import { descriptorToOhMyPiModel } from "./mapper.ts";
 import { normalizeProviderConnectionClosed } from "./provider-connection-retry.ts";
+import {
+	resolvePlexusIdentity,
+	stampPayload,
+	stampableApi,
+} from "./session-identity.ts";
 
 const PROVIDER_NAME = "plexus";
 export function getProviderApiKeyConfig(): Pick<
@@ -74,6 +81,27 @@ export function getProviderApiKeyConfig(): Pick<
 }
 let currentModels: readonly ProviderModelConfig[] = [];
 let catalogSource: "live refresh" | "none" = "none";
+/**
+ * Identity of the session that last started, refreshed on every session_start
+ * (omp fires one per session, including sub-agent sessions, which each load
+ * the extension). `undefined` means stamping is off for this process.
+ */
+let sessionIdentity: PlexusSessionIdentity | undefined;
+let identitySessionId: string | undefined;
+
+function rememberSessionIdentity(sessionManager: ReadonlySessionManager): void {
+	const sessionId = sessionManager.getSessionId();
+	if (sessionId === identitySessionId) return;
+	identitySessionId = sessionId;
+	sessionIdentity = resolvePlexusIdentity(sessionManager);
+	const { sessionId: root, agentId } = sessionIdentity ?? {};
+	log("session identity resolved", {
+		sessionId,
+		root,
+		agentId,
+		sessionFile: sessionManager.getSessionFile(),
+	});
+}
 
 export default function plexusExtension(pi: ExtensionAPI): void {
 	// -------------------------------------------------------------------------
@@ -103,9 +131,31 @@ export default function plexusExtension(pi: ExtensionAPI): void {
 	});
 
 	// -------------------------------------------------------------------------
+	// Session identity: stamp the root conversation and this agent's own id
+	// into every Plexus request so sub-agents group under one session.
+	// -------------------------------------------------------------------------
+	pi.on("before_provider_request", (event, ctx) => {
+		rememberSessionIdentity(ctx.sessionManager);
+		const identity = sessionIdentity;
+		if (!identity) return;
+		if (!stampableApi(ctx.model)) {
+			log(
+				"before_provider_request: unstamped, payload hook not fired for api",
+				{
+					api: ctx.model?.api,
+				},
+			);
+			return;
+		}
+		return stampPayload(event.payload, identity);
+	});
+
+	// -------------------------------------------------------------------------
 	// session_start: live-refresh models using the stored API key.
 	// -------------------------------------------------------------------------
+
 	pi.on("session_start", async (_event, ctx) => {
+		rememberSessionIdentity(ctx.sessionManager);
 		let apiKey: string | null;
 		try {
 			apiKey = resolveApiKey(
