@@ -123,14 +123,23 @@ async function resolveConnectionCredential(
 		if (resolved?.type !== "key") {
 			return { connection, credential: undefined };
 		}
+		// 2.4 folded key-method form answers from `configuration` into
+		// `metadata`; older hosts still return the former.
 		return {
 			connection,
 			credential: {
 				key: resolved.key,
 				metadata: (resolved.metadata ?? undefined) as
 					Record<string, unknown> | undefined,
-				configuration: (resolved.configuration ?? undefined) as
-					Record<string, string | number | boolean | string[]> | undefined,
+				configuration:
+					(
+						resolved as typeof resolved & {
+							configuration?: Record<
+								string,
+								string | number | boolean | string[]
+							>;
+						}
+					).configuration ?? undefined,
 			},
 		};
 	} catch (e) {

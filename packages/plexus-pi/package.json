@@ -29,8 +29,8 @@
 		"@earendil-works/pi-coding-agent": ">=0.99.0"
 	},
 	"devDependencies": {
-		"@earendil-works/pi-ai": "^0.99.0",
-		"@earendil-works/pi-coding-agent": "^0.99.0",
+		"@earendil-works/pi-ai": "^1.8.0",
+		"@earendil-works/pi-coding-agent": "^1.8.0",
 		"@types/bun": "latest"
 	},
 	"repository": {
@@ -40,6 +40,6 @@
 	},
 	"license": "MIT",
 	"dependencies": {
-		"zod": "^4.6.4"
+		"zod": "^4.6.7"
 	}
 }

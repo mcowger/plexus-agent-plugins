@@ -27,7 +27,7 @@
 		"build": "bun run build.ts"
 	},
 	"dependencies": {
-		"@opencode/plugin": "^2.0.26"
+		"@opencode/plugin": "^2.4.6"
 	},
 	"peerDependencies": {
 		"typescript": "^7.0.2"

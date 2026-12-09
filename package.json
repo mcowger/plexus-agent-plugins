@@ -2,7 +2,7 @@
 	"name": "plexus-agent-plugins",
 	"version": "1.18.0",
 	"type": "module",
-	"packageManager": "bun@1.4.4",
+	"packageManager": "bun@1.4.5",
 	"private": true,
 	"workspaces": [
 		"packages/plexus-models",
