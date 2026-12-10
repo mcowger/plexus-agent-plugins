@@ -33215,7 +33215,8 @@ function registerPlexusProvider(pi, models, fallbackBaseUrl) {
     ...apiKeyConfig.apiKey ? {} : { oauth: createPlexusLoginProvider(pi) }
   });
 }
-function plexusExtension(pi) {
+var STARTUP_BOOTSTRAP_TIMEOUT_MS = 5000;
+async function plexusExtension(pi) {
   const startupBaseUrl = getBaseUrl();
   const block = readPlexusModelsBlock();
   if (block) {
@@ -33240,6 +33241,10 @@ function plexusExtension(pi) {
     catalogSource = "none";
     log("startup", { catalogSource, startupBaseUrl });
     registerPlexusProvider(pi, []);
+    const envKey = resolveApiKey(undefined);
+    if (envKey && startupBaseUrl) {
+      await doRefresh(pi, envKey, null, STARTUP_BOOTSTRAP_TIMEOUT_MS);
+    }
   }
   pi.on("message_end", (event) => {
     normalizeProviderConnectionClosed(event.message, PROVIDER_NAME2);
@@ -33403,7 +33408,7 @@ function mapPlexusModels(apiModels, baseUrl) {
   }));
   return [...chat, ...judges];
 }
-async function doRefresh(pi, apiKey, ctx) {
+async function doRefresh(pi, apiKey, ctx, timeoutMs) {
   const modelsUrl = getModelsUrl();
   const baseUrl = getBaseUrl();
   if (!modelsUrl || !baseUrl) {
@@ -33420,7 +33425,7 @@ async function doRefresh(pi, apiKey, ctx) {
       log("doRefresh: no API key configured");
       return;
     }
-    const { models: apiModels } = await fetchPlexusModels(resolvedApiKey, modelsUrl);
+    const { models: apiModels } = await fetchPlexusModels(resolvedApiKey, modelsUrl, timeoutMs);
     const ohMyPiModels = mapPlexusModels(apiModels, baseUrl);
     try {
       await syncModelsFile(pi, ctx, baseUrl, ohMyPiModels);

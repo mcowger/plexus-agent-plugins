@@ -50,7 +50,7 @@ test("discovers Decisions aliases as judges and sends System One requests throug
 	const registry = new ModelRegistry(auth, join(dir, "models.yml"));
 	try {
 		let command: Parameters<ExtensionAPI["registerCommand"]>[1] | undefined;
-		plexusExtension({
+		await plexusExtension({
 			on() {},
 			registerCommand(
 				_name: string,

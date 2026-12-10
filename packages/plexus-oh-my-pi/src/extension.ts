@@ -128,7 +128,13 @@ function registerPlexusProvider(
 	});
 }
 
-export default function plexusExtension(pi: ExtensionAPI): void {
+/**
+ * Bounds the first-run catalog fetch, which delays startup until the first
+ * refresh has written models.yml.
+ */
+const STARTUP_BOOTSTRAP_TIMEOUT_MS = 5_000;
+
+export default async function plexusExtension(pi: ExtensionAPI): Promise<void> {
 	// -------------------------------------------------------------------------
 	// Startup: register the catalog materialized in models.yml (if any) so
 	// models are available before any network refresh; otherwise register
@@ -162,6 +168,14 @@ export default function plexusExtension(pi: ExtensionAPI): void {
 		catalogSource = "none";
 		log("startup", { catalogSource, startupBaseUrl });
 		registerPlexusProvider(pi, []);
+		// No catalog yet (first run or upgrade). OMP resolves the configured
+		// default model before session_start, so without rows now it falls back
+		// to another provider, or refuses to start when Plexus is the only one.
+		// A login-stored key is unreachable before session_start; an env key is.
+		const envKey = resolveApiKey(undefined);
+		if (envKey && startupBaseUrl) {
+			await doRefresh(pi, envKey, null, STARTUP_BOOTSTRAP_TIMEOUT_MS);
+		}
 	}
 
 	// Retag the Plexus proxy's otherwise-unclassified closed-connection error so
@@ -404,6 +418,7 @@ async function doRefresh(
 	pi: ExtensionAPI,
 	apiKey: string,
 	ctx: ExtensionContext | null,
+	timeoutMs?: number,
 ): Promise<void> {
 	const modelsUrl = getModelsUrl();
 	const baseUrl = getBaseUrl();
@@ -432,6 +447,7 @@ async function doRefresh(
 		const { models: apiModels } = await fetchPlexusModels(
 			resolvedApiKey,
 			modelsUrl,
+			timeoutMs,
 		);
 
 		const ohMyPiModels = mapPlexusModels(apiModels, baseUrl);

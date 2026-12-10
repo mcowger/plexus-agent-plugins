@@ -48,7 +48,7 @@ test("/plexus short-names persists, reloads, and spares judge models", async () 
 	let command: Parameters<ExtensionAPI["registerCommand"]>[1] | undefined;
 	const notices: string[] = [];
 	try {
-		plexusExtension({
+		await plexusExtension({
 			on() {},
 			registerProvider(
 				name: string,

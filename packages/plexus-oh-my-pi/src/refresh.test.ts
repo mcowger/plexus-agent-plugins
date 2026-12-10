@@ -44,7 +44,7 @@ test("refresh replaces the live catalog and rebinds the selected model", async (
 	let selected: Model | undefined;
 	const notices: string[] = [];
 	try {
-		plexusExtension({
+		await plexusExtension({
 			on() {},
 			registerProvider(
 				name: string,
@@ -128,9 +128,9 @@ test("refresh replaces the live catalog and rebinds the selected model", async (
 	}
 });
 
-function wireExtension(registry: ModelRegistry, sourceId: string) {
+async function wireExtension(registry: ModelRegistry, sourceId: string) {
 	let command: Parameters<ExtensionAPI["registerCommand"]>[1] | undefined;
-	plexusExtension({
+	await plexusExtension({
 		on() {},
 		registerProvider(
 			name: string,
@@ -197,7 +197,10 @@ test("a block OMP rejects is rolled back so other custom providers keep loading"
 	const registry = new ModelRegistry(auth, modelsPath);
 	const sourceId = "ext://plexus-rollback-test";
 	try {
-		const { command, context, notices } = wireExtension(registry, sourceId);
+		const { command, context, notices } = await wireExtension(
+			registry,
+			sourceId,
+		);
 		await command.handler("refresh", context);
 		const accepted = readFileSync(modelsPath, "utf8");
 		expect(accepted).toContain("id: good");
@@ -269,10 +272,48 @@ test("startup registers models.yml rows before any network", async () => {
 				},
 			],
 		});
-		wireExtension(registry, sourceId);
+		await wireExtension(registry, sourceId);
 		expect(requests).toBe(0);
 		expect(registry.find("plexus", "from-file")?.contextWindow).toBe(123_000);
 		expect(registry.find("plexus", "remote")).toBeUndefined();
+	} finally {
+		server.stop(true);
+		registry.clearSourceRegistrations(sourceId);
+		auth.close();
+		setAgentDir(previousDir);
+		resetConfigCache();
+		if (oldUrl === undefined) delete Bun.env.PLEXUS_API_URL;
+		else Bun.env.PLEXUS_API_URL = oldUrl;
+		if (oldKey === undefined) delete Bun.env.PLEXUS_API_KEY;
+		else Bun.env.PLEXUS_API_KEY = oldKey;
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("first run without models.yml fetches the catalog before startup finishes", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "plexus-bootstrap-"));
+	const previousDir = getAgentDir();
+	const oldUrl = Bun.env.PLEXUS_API_URL;
+	const oldKey = Bun.env.PLEXUS_API_KEY;
+	const server = Bun.serve({
+		port: 0,
+		fetch: () => Response.json({ data: [{ id: "default-model" }] }),
+	});
+	Bun.env.PLEXUS_API_URL = `http://127.0.0.1:${server.port}`;
+	Bun.env.PLEXUS_API_KEY = "fixture-key";
+	setAgentDir(dir);
+	resetConfigCache();
+	const auth = await AuthStorage.create(":memory:");
+	const registry = new ModelRegistry(auth, join(dir, "models.yml"));
+	const sourceId = "ext://plexus-bootstrap-test";
+	try {
+		// OMP resolves the configured default model right after the factory
+		// settles, before any session_start refresh.
+		await wireExtension(registry, sourceId);
+		expect(registry.find("plexus", "default-model")).toBeDefined();
+		expect(readPlexusModelsBlock()?.models.map((model) => model.id)).toEqual([
+			"default-model",
+		]);
 	} finally {
 		server.stop(true);
 		registry.clearSourceRegistrations(sourceId);
@@ -315,7 +356,7 @@ test("anthropic and judge rows keep their own baseUrls with the extension loaded
 	const registry = new ModelRegistry(auth, join(dir, "models.yml"));
 	const sourceId = "ext://plexus-baseurls-test";
 	try {
-		const { command, context } = wireExtension(registry, sourceId);
+		const { command, context } = await wireExtension(registry, sourceId);
 		await command.handler("refresh", context);
 		const root = `http://127.0.0.1:${server.port}`;
 		expect(registry.find("plexus", "chat")?.baseUrl).toBe(`${root}/v1`);
