@@ -1,6 +1,6 @@
 {
 	"name": "@mcowger/pi-plexus",
-	"version": "2.0.0",
+	"version": "2.1.0",
 	"description": "Plexus AI proxy plugin for the pi coding agent",
 	"type": "module",
 	"files": [
