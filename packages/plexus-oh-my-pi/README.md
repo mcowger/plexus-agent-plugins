@@ -14,10 +14,10 @@ Restart Oh My Pi after installing or changing extension configuration.
 ## Setup
 
 1. Run `/login plexus` and enter the Plexus base URL (root URL or a URL ending in `/v1`) and API key.
-2. Run `/plexus refresh` to fetch the model list, or let Oh My Pi refresh it automatically.
+2. Run `/plexus refresh` to fetch the model list and write it to `models.yml`, or let Oh My Pi save it automatically at session start.
 3. Pick a model with `/model` or `/models`.
 
-`/plexus status` reports the effective base URL, whether auth is available, the catalog state, and the short-names setting without exposing credentials. `/plexus short-names [on|off]` toggles short model names and refreshes the catalog.
+`/plexus status` reports the effective base URL, whether auth is available, the catalog state, the models file path, and the short-names setting without exposing credentials. `/plexus short-names [on|off]` toggles short model names and refreshes the catalog.
 
 ## Configuration
 
@@ -85,6 +85,30 @@ When `apiKeyEnv` is set:
 
 Environment variables and config are read when Oh My Pi starts. Editing `config.json` or the named variable requires a restart; reloading the extension does not re-read the process environment.
 
+## Models file (`models.yml`)
+
+On every refresh the extension materializes its catalog into Oh My Pi's
+native `<agent-dir>/models.yml` as a plugin-managed `providers.plexus`
+block (base URL, auth config, and the mapped models, including judge rows).
+Oh My Pi loads `models.yml` even when extensions are disabled, so processes
+started as `omp --no-extensions` or `omp --no-tools` — such as tool-spawned
+model helpers — still see the Plexus models. When the extension is loaded it
+registers the same rows directly, which shadow the file's copies.
+
+Session stamping (root session/agent identity on Plexus requests) only
+happens when the extension loads; `--no-extensions` helpers use the models
+from `models.yml` without stamping.
+
+If you hand-write your own `providers.plexus` block in `models.yml`, the
+extension refuses to overwrite it: refresh still registers the live catalog
+but warns that the file was not updated. Remove your hand-written block to
+let the extension generate it again.
+
+The file copy only carries compat settings `models.yml` accepts; the
+extension's live rows keep the full set. If Oh My Pi rejects a generated block,
+refresh restores the previous file and warns, so your other custom providers
+keep loading.
+
 ## Decisions judge models
 
 Plexus aliases advertised with `type: decisions` are discovered as OMP judge
@@ -107,7 +131,7 @@ levels; select off with `/effort` or `--thinking off`.
 ## Extended context and pricing
 
 After upgrading the extension, restart OMP and run `/plexus refresh` to refresh
-the dynamic model catalog. For a model with a Plexus pricing breakpoint below
+the model catalog in `models.yml`. For a model with a Plexus pricing breakpoint below
 its advertised context window, OMP normally uses that breakpoint as the window
 when extended context is off. Use `/extended-context on`, `/extended-context
 off`, or `/extended-context status` to select or inspect the setting. Models
@@ -126,5 +150,5 @@ conversion and should not be treated as authoritative prices.
 
 ## Notes
 
-- Model discovery runs through the provider's dynamic-model hook. `/plexus refresh` updates the in-memory catalog and rebinds the selected Plexus model to its refreshed metadata without changing the selection; OMP retains its configured thinking selection, including `auto`. If the selected model is no longer advertised, it remains selected until you choose another model.
+- Refresh fetches `/v1/models`, writes the mapped catalog to `models.yml`, and registers it as static models; `/plexus refresh` also rebinds the selected Plexus model to its refreshed metadata without changing the selection. OMP retains its configured thinking selection, including `auto`. If the selected model is no longer advertised, it remains selected until you choose another model.
 - `PLEXUS_API_URL` / `PLEXUS_BASE_URL` override the stored base URL, and `PLEXUS_SUPPRESS_MODELS` / `PLEXUS_EXCLUDE_MODELS` suppress models. See the repository README for details.

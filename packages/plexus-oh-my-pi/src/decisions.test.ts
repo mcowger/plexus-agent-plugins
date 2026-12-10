@@ -3,7 +3,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createNativeJudge } from "@oh-my-pi/pi-ai/judgment";
-import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
+import type {
+	ExtensionAPI,
+	ExtensionCommandContext,
+} from "@oh-my-pi/pi-coding-agent";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
 import { getAgentDir, setAgentDir } from "@oh-my-pi/pi-utils";
@@ -44,19 +47,38 @@ test("discovers Decisions aliases as judges and sends System One requests throug
 	setAgentDir(dir);
 	resetConfigCache();
 	const auth = await AuthStorage.create(":memory:");
-	const registry = new ModelRegistry(auth, join(dir, "models.json"));
+	const registry = new ModelRegistry(auth, join(dir, "models.yml"));
 	try {
+		let command: Parameters<ExtensionAPI["registerCommand"]>[1] | undefined;
 		plexusExtension({
 			on() {},
-			registerCommand() {},
+			registerCommand(
+				_name: string,
+				config: Parameters<ExtensionAPI["registerCommand"]>[1],
+			) {
+				command = config;
+			},
 			registerProvider(
 				name: string,
 				config: Parameters<ExtensionAPI["registerProvider"]>[1],
 			) {
 				registry.registerProvider(name, config, "ext://plexus-judge-test");
 			},
+			unregisterProvider(name: string) {
+				registry.unregisterProvider(name);
+			},
+			async setModel() {
+				return true;
+			},
 		} as unknown as ExtensionAPI);
-		await registry.refreshRuntimeProviders("online");
+		if (!command) throw new Error("command not registered");
+		await command.handler("refresh", {
+			modelRegistry: registry,
+			model: undefined,
+			ui: {
+				notify() {},
+			},
+		} as unknown as ExtensionCommandContext);
 		expect(
 			convertDescriptors(data, Bun.env.PLEXUS_API_URL).map((m) => m.id),
 		).toEqual(["chat-model"]);

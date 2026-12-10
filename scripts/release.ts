@@ -50,8 +50,12 @@ if (existingTag.trim()) {
 // Sync version into all package.json files
 await $`bun scripts/sync-versions.ts ${version}`;
 
+// Refresh the models.yml compat allowlist from the installed Oh My Pi
+// (the pre-commit hook rebuilds dist when it changes)
+await $`bun packages/plexus-oh-my-pi/scripts/generate-omp-compat-keys.ts`;
+
 // Commit
-await $`git add packages/plexus-pi/package.json packages/plexus-oh-my-pi/package.json packages/plexus-opencode-v2/package.json packages/plexus-models/package.json package.json`;
+await $`git add packages/plexus-pi/package.json packages/plexus-oh-my-pi/package.json packages/plexus-opencode-v2/package.json packages/plexus-models/package.json package.json packages/plexus-oh-my-pi/src/omp-compat-keys.ts`;
 await $`git commit -m "Release ${tag}"`;
 
 // Tag

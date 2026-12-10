@@ -35,7 +35,8 @@
 		"@oh-my-pi/pi-catalog": "^19.4.9",
 		"@oh-my-pi/pi-coding-agent": "^19.4.9",
 		"@oh-my-pi/pi-utils": "^19.4.9",
-		"@types/bun": "latest"
+		"@types/bun": "latest",
+		"yaml": "^2.9.1"
 	},
 	"repository": {
 		"type": "git",

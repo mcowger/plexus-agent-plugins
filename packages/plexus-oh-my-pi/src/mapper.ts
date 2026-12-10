@@ -164,6 +164,17 @@ export function descriptorToOhMyPiModel(
 	} else if (builtinModel?.compat) {
 		compat = builtinModel.compat as Record<string, unknown>;
 	}
+	// pi's `deepseek` thinking format is OMP's `openai` format reading
+	// `reasoning_content` (how OMP's bundled DeepSeek rows are shaped); OMP
+	// rejects `deepseek` outright.
+	if (compat?.thinkingFormat === "deepseek") {
+		compat = {
+			...compat,
+			thinkingFormat: "openai",
+			reasoningContentField:
+				compat.reasoningContentField ?? "reasoning_content",
+		};
+	}
 	const serverThinking = serverEffortThinking(
 		descriptor,
 		builtinModel?.thinking,
@@ -185,9 +196,7 @@ export function descriptorToOhMyPiModel(
 		descriptor.piOptions?.reasoningDisableMode === undefined &&
 		(descriptor.preferredApi === "openai-responses" ||
 			(descriptor.preferredApi === "openai-completions" &&
-				(chatFormat === undefined ||
-					chatFormat === "openai" ||
-					chatFormat === "deepseek") &&
+				(chatFormat === undefined || chatFormat === "openai") &&
 				(compat?.reasoningDisableMode === undefined ||
 					compat.reasoningDisableMode === "lowest-effort") &&
 				compat?.supportsReasoningEffort !== false))

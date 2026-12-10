@@ -8,8 +8,9 @@ import { createAgentSession } from "@oh-my-pi/pi-coding-agent/sdk";
 import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 import { getAgentDir, setAgentDir } from "@oh-my-pi/pi-utils";
-import { resetConfigCache } from "./config.ts";
-import plexusExtension from "./extension.ts";
+import { getBaseUrl, resetConfigCache } from "./config.ts";
+import plexusExtension, { getProviderApiKeyConfig } from "./extension.ts";
+import { writePlexusModelsBlock } from "./models-file.ts";
 
 test("refresh preserves automatic thinking in a real OMP session", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "plexus-refresh-auto-"));
@@ -34,6 +35,26 @@ test("refresh preserves automatic thinking in a real OMP session", async () => {
 	Bun.env.PLEXUS_API_KEY = "fixture-key";
 	setAgentDir(dir);
 	resetConfigCache();
+	// Seed the materialized catalog: the deferred model-pattern resolution
+	// runs before session_start refresh, so the row must already be in
+	// models.yml (as left by a previous refresh) for the pattern to resolve.
+	const seedBaseUrl = getBaseUrl();
+	if (!seedBaseUrl) throw new Error("base URL not resolved");
+	await writePlexusModelsBlock({
+		baseUrl: seedBaseUrl,
+		auth: getProviderApiKeyConfig(),
+		models: [
+			{
+				id: "thinking-model",
+				name: "thinking-model",
+				reasoning: true,
+				input: ["text"],
+				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+				contextWindow: window,
+				maxTokens: 8_192,
+			},
+		],
+	});
 	const auth = await AuthStorage.create(":memory:");
 	try {
 		const { session } = await createAgentSession({

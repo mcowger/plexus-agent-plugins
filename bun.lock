@@ -18,13 +18,14 @@
     },
     "packages/plexus-oh-my-pi": {
       "name": "@mcowger/oh-my-pi-plexus",
-      "version": "1.18.0",
+      "version": "2.0.0",
       "devDependencies": {
         "@oh-my-pi/pi-ai": "^19.4.9",
         "@oh-my-pi/pi-catalog": "^19.4.9",
         "@oh-my-pi/pi-coding-agent": "^19.4.9",
         "@oh-my-pi/pi-utils": "^19.4.9",
         "@types/bun": "latest",
+        "yaml": "^2.9.1",
       },
       "peerDependencies": {
         "@oh-my-pi/pi-ai": ">=19.0.0",
@@ -34,7 +35,7 @@
     },
     "packages/plexus-opencode-v2": {
       "name": "@mcowger/opencode-plexus",
-      "version": "1.18.0",
+      "version": "2.0.0",
       "dependencies": {
         "@opencode/plugin": "^2.4.6",
       },
@@ -47,7 +48,7 @@
     },
     "packages/plexus-pi": {
       "name": "@mcowger/pi-plexus",
-      "version": "1.18.0",
+      "version": "2.0.0",
       "dependencies": {
         "zod": "^4.6.7",
       },

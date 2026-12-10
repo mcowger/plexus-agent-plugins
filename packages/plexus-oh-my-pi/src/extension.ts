@@ -65,6 +65,11 @@ import {
 	stampPayload,
 	stampableApi,
 } from "./session-identity.ts";
+import {
+	getModelsFilePath,
+	readPlexusModelsBlock,
+	writePlexusModelsBlock,
+} from "./models-file.ts";
 
 const PROVIDER_NAME = "plexus";
 export function getProviderApiKeyConfig(): Pick<
@@ -80,7 +85,7 @@ export function getProviderApiKeyConfig(): Pick<
 	return envValue ? { apiKey: envName, authHeader: true } : {};
 }
 let currentModels: readonly ProviderModelConfig[] = [];
-let catalogSource: "live refresh" | "none" = "none";
+let catalogSource: "live refresh" | "models.yml" | "none" = "none";
 /**
  * Identity of the session that last started, refreshed on every session_start
  * (omp fires one per session, including sub-agent sessions, which each load
@@ -103,26 +108,61 @@ function rememberSessionIdentity(sessionManager: ReadonlySessionManager): void {
 	});
 }
 
-export default function plexusExtension(pi: ExtensionAPI): void {
-	// -------------------------------------------------------------------------
-	// Startup: OMP owns model-cache persistence. This extension only registers
-	// the provider and refreshes the dynamic Plexus catalog when auth is ready.
-	// -------------------------------------------------------------------------
-	const startupBaseUrl = getBaseUrl();
+function registerPlexusProvider(
+	pi: ExtensionAPI,
+	models: readonly ProviderModelConfig[],
+	fallbackBaseUrl?: string,
+): void {
 	const apiKeyConfig = getProviderApiKeyConfig();
-
-	log("startup", { catalogSource, startupBaseUrl });
-
+	const baseUrl = getBaseUrl() ?? fallbackBaseUrl;
+	// Each model carries its own dialect-specific URL; static registrations
+	// keep per-model baseUrls instead of applying the provider-level URL.
 	pi.registerProvider(PROVIDER_NAME, {
 		api: "openai-completions" as Api,
+		...(baseUrl ? { baseUrl } : {}),
 		...apiKeyConfig,
-		// Each model carries its own dialect-specific URL. A provider-level URL
-		// would override the root URL needed by the System One judge transport.
-		fetchDynamicModels: fetchPlexusModelConfigs,
+		...(models.length > 0 ? { models: [...models] } : {}),
 		// OMP treats apiKey as a fallback when oauth is present. Environment
 		// overrides must own request auth, not just the Authorization header.
 		...(apiKeyConfig.apiKey ? {} : { oauth: createPlexusLoginProvider(pi) }),
 	});
+}
+
+export default function plexusExtension(pi: ExtensionAPI): void {
+	// -------------------------------------------------------------------------
+	// Startup: register the catalog materialized in models.yml (if any) so
+	// models are available before any network refresh; otherwise register
+	// the auth-only provider. Refreshes keep the file in sync.
+	// -------------------------------------------------------------------------
+	const startupBaseUrl = getBaseUrl();
+	const block = readPlexusModelsBlock();
+	if (block) {
+		currentModels = block.models;
+		catalogSource = "models.yml";
+		log("startup", { catalogSource, startupBaseUrl });
+		registerPlexusProvider(pi, block.models, block.baseUrl);
+		const auth = getProviderApiKeyConfig();
+		const stale =
+			startupBaseUrl !== null &&
+			(block.baseUrl !== startupBaseUrl ||
+				block.auth.apiKey !== auth.apiKey ||
+				block.auth.authHeader !== auth.authHeader);
+		if (stale && startupBaseUrl) {
+			void writePlexusModelsBlock({
+				baseUrl: startupBaseUrl,
+				auth,
+				models: block.models,
+			}).catch((error) => {
+				log("startup: models file rewrite failed", {
+					error: error instanceof Error ? error.message : String(error),
+				});
+			});
+		}
+	} else {
+		catalogSource = "none";
+		log("startup", { catalogSource, startupBaseUrl });
+		registerPlexusProvider(pi, []);
+	}
 
 	// Retag the Plexus proxy's otherwise-unclassified closed-connection error so
 	// OMP's native turn recovery retries it using its configured retry budget.
@@ -316,6 +356,7 @@ async function handleStatus(ctx: ExtensionCommandContext): Promise<void> {
 			`Plexus base URL: ${baseUrl.baseUrl ?? "not configured"} (${baseUrl.source})`,
 			`API key: ${describeApiKey(apiKey)}`,
 			`Catalog: ${currentModels.length} models (${catalogSource})`,
+			`Models file: ${getModelsFilePath()}`,
 			`Short names: ${getUseShortNames() ? "on" : "off"}`,
 			"Default model: managed by OMP. Use /model or /models to save the selection there.",
 		].join("\n"),
@@ -359,20 +400,6 @@ function mapPlexusModels(
 	return [...chat, ...judges];
 }
 
-async function fetchPlexusModelConfigs(
-	apiKey: string | undefined,
-): Promise<readonly ProviderModelConfig[]> {
-	const key = resolveApiKey(apiKey);
-	const modelsUrl = getModelsUrl();
-	const baseUrl = getBaseUrl();
-	if (!key || !modelsUrl || !baseUrl) return [];
-	const { models: apiModels } = await fetchPlexusModels(key, modelsUrl);
-	const models = mapPlexusModels(apiModels, baseUrl);
-	currentModels = [...models];
-	catalogSource = "live refresh";
-	return models;
-}
-
 async function doRefresh(
 	pi: ExtensionAPI,
 	apiKey: string,
@@ -409,30 +436,24 @@ async function doRefresh(
 
 		const ohMyPiModels = mapPlexusModels(apiModels, baseUrl);
 
+		try {
+			await syncModelsFile(pi, ctx, baseUrl, ohMyPiModels);
+		} catch (error) {
+			const message = error instanceof Error ? error.message : String(error);
+			log("doRefresh: models file write failed", { error: message });
+			if (ctx)
+				ctx.ui.notify(
+					`Could not write Plexus models to ${getModelsFilePath()}: ${message}`,
+					"warning",
+				);
+			// A failed write must not block live registration.
+			pi.unregisterProvider(PROVIDER_NAME);
+			registerPlexusProvider(pi, ohMyPiModels);
+		}
+
 		currentModels = ohMyPiModels;
 		catalogSource = "live refresh";
-		// Feed the already-fetched snapshot to OMP's discovery transaction once.
-		// Re-registering static models alone leaves the previous dynamic catalog
-		// and its cache authoritative over those models.
-		let pendingModels: ProviderModelConfig[] | undefined = ohMyPiModels;
-		// Drop earlier static overlays, including when the new catalog is empty.
-		if (ctx) pi.unregisterProvider(PROVIDER_NAME);
-		const apiKeyConfig = getProviderApiKeyConfig();
-		pi.registerProvider(PROVIDER_NAME, {
-			api: "openai-completions" as Api,
-			...apiKeyConfig,
-			fetchDynamicModels: async (key) => {
-				if (pendingModels !== undefined) {
-					const models = pendingModels;
-					pendingModels = undefined;
-					return models;
-				}
-				return fetchPlexusModelConfigs(key);
-			},
-			...(apiKeyConfig.apiKey ? {} : { oauth: createPlexusLoginProvider(pi) }),
-		});
 		if (ctx) {
-			await ctx.modelRegistry.refreshProvider(PROVIDER_NAME, "online");
 			const selected = ctx.model;
 			if (selected?.provider === PROVIDER_NAME) {
 				const updated = ctx.modelRegistry.find(PROVIDER_NAME, selected.id);
@@ -456,4 +477,36 @@ async function doRefresh(
 			);
 		}
 	}
+}
+
+const PLEXUS_CONFIG_ERROR_RE = /\bplexus\b/;
+
+/**
+ * Materializes the catalog into models.yml (so `--no-extensions` processes
+ * see it) and re-registers the live rows, which shadow the file.
+ * Unregistering forces OMP to re-read models.yml, so the host's own schema
+ * checks the block; a rejected block is rolled back because one schema error
+ * disables every custom provider in the file.
+ */
+async function syncModelsFile(
+	pi: ExtensionAPI,
+	ctx: ExtensionContext | null,
+	baseUrl: string,
+	models: readonly ProviderModelConfig[],
+): Promise<void> {
+	const restore = await writePlexusModelsBlock({
+		baseUrl,
+		auth: getProviderApiKeyConfig(),
+		models,
+	});
+	pi.unregisterProvider(PROVIDER_NAME);
+	registerPlexusProvider(pi, models);
+	const error = ctx?.modelRegistry.getError();
+	if (!error || !PLEXUS_CONFIG_ERROR_RE.test(error.message)) return;
+	await restore();
+	pi.unregisterProvider(PROVIDER_NAME);
+	registerPlexusProvider(pi, models);
+	throw new Error(
+		`Oh My Pi rejected the generated block; restored the previous file. ${error.message}`,
+	);
 }

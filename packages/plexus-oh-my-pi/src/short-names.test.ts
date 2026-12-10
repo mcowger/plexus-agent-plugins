@@ -11,6 +11,7 @@ import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
 import { getAgentDir, setAgentDir } from "@oh-my-pi/pi-utils";
 import { getUseShortNames, resetConfigCache } from "./config.ts";
 import plexusExtension from "./extension.ts";
+import { readPlexusModelsBlock } from "./models-file.ts";
 
 test("/plexus short-names persists, reloads, and spares judge models", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "plexus-short-names-"));
@@ -43,7 +44,7 @@ test("/plexus short-names persists, reloads, and spares judge models", async () 
 	setAgentDir(dir);
 	resetConfigCache();
 	const auth = await AuthStorage.create(":memory:");
-	const registry = new ModelRegistry(auth, join(dir, "models.json"));
+	const registry = new ModelRegistry(auth, join(dir, "models.yml"));
 	let command: Parameters<ExtensionAPI["registerCommand"]>[1] | undefined;
 	const notices: string[] = [];
 	try {
@@ -68,7 +69,6 @@ test("/plexus short-names persists, reloads, and spares judge models", async () 
 				return true;
 			},
 		} as unknown as ExtensionAPI);
-		await registry.refreshRuntimeProviders("online");
 		if (!command) throw new Error("command not registered");
 		const context = {
 			modelRegistry: registry,
@@ -79,6 +79,7 @@ test("/plexus short-names persists, reloads, and spares judge models", async () 
 				},
 			},
 		} as unknown as ExtensionCommandContext;
+		await command.handler("refresh", context);
 		expect(registry.find("plexus", "chat")?.name).toBe("Chat Model Long Name");
 
 		await command.handler("short-names on", context);
@@ -89,6 +90,9 @@ test("/plexus short-names persists, reloads, and spares judge models", async () 
 			).useShortNames,
 		).toBe(true);
 		expect(registry.find("plexus", "chat")?.name).toBe("Chat");
+		expect(
+			readPlexusModelsBlock()?.models.find((m) => m.id === "chat")?.name,
+		).toBe("Chat");
 		expect(registry.find("plexus", "judge")?.name).toBe(
 			"Judge Model Long Name",
 		);
