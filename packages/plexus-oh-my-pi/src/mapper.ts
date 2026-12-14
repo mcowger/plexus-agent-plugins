@@ -17,6 +17,133 @@ import {
 	type PlexusModelDescriptor,
 } from "../../plexus-models/src/index.ts";
 
+interface PiCompatTarget {
+	/** OMP compat key that receives the pi-ai value. */
+	to: string;
+	/** API dialects where the pi-ai key has this OMP equivalent. */
+	apis: readonly string[];
+	/** Value transform; identity when omitted. */
+	mapValue?: (value: unknown) => unknown;
+}
+
+/**
+ * pi-ai compat keys that OMP spells differently, keyed by the pi-ai name.
+ * Scoped to the API dialect where the pi-ai key is defined: outside that
+ * scope the key is left alone and the models.yml allowlist filters it.
+ *
+ * Deliberately not mapped:
+ * - supportsOpenAIGrammarTools: pi-ai uses it for custom grammar-tool
+ *   emission; OMP's toolSchemaFlavor "grammar" only sanitizes JSON schemas
+ *   for local GBNF backends. Different behavior.
+ * - supportsMidConvoToolAdditions: pi-ai also uses it for OpenAI, while OMP's
+ *   supportsMidConversationToolChanges is Anthropic-only and covers
+ *   tool_addition/tool_removal blocks.
+ */
+const PI_TO_OMP_COMPAT_MAPPINGS: Readonly<
+	Record<string, readonly PiCompatTarget[]>
+> = {
+	requiresReasoningContentOnAssistantMessages: [
+		{
+			to: "requiresReasoningContentForAllAssistantTurns",
+			apis: ["openai-completions"],
+		},
+	],
+	supportsMidConvoSystemMessages: [
+		{ to: "supportsMidConversationSystem", apis: ["anthropic-messages"] },
+	],
+	supportsMidConvoToolChanges: [
+		{
+			to: "supportsMidConversationToolChanges",
+			apis: ["anthropic-messages"],
+		},
+	],
+	supportsMidConvoEffort: [
+		{ to: "supportsPerMessageEffort", apis: ["anthropic-messages"] },
+	],
+	supportsStrictTools: [
+		{ to: "supportsStrictMode", apis: ["anthropic-messages"] },
+		{
+			// OMP's Anthropic runtime reads disableStrictTools (inverse), not
+			// supportsStrictMode; set both so the value is preserved and honored.
+			to: "disableStrictTools",
+			apis: ["anthropic-messages"],
+			mapValue: (value) => (typeof value === "boolean" ? !value : value),
+		},
+	],
+	supportsTemperature: [
+		{
+			to: "supportsSamplingParams",
+			apis: [
+				"anthropic-messages",
+				"google-generative-ai",
+				"google-vertex",
+				"bedrock-converse-stream",
+			],
+		},
+	],
+};
+
+const PI_TO_OMP_COMPAT_ENTRIES = Object.entries(PI_TO_OMP_COMPAT_MAPPINGS);
+
+/** APIs where pi-ai defines supportsMaxOutputTokens (a model-level OMP field). */
+const SUPPORTS_MAX_OUTPUT_TOKENS_APIS: readonly string[] = [
+	"openai-responses",
+	"azure-openai-responses",
+	"openai-codex-responses",
+];
+
+/**
+ * Translates the pi-ai compat keys Plexus sends (and the pi-dialect heuristic
+ * produces) into their OMP equivalents for `api`. Keys without a confirmed
+ * OMP equivalent are left untouched so the models.yml allowlist filters them.
+ */
+function mapPiCompatToOmp(
+	compat: Record<string, unknown>,
+	api: string,
+): Record<string, unknown> {
+	let mapped: Record<string, unknown> | undefined;
+	for (const [from, targets] of PI_TO_OMP_COMPAT_ENTRIES) {
+		if (!(from in compat)) continue;
+		let applies = false;
+		for (const target of targets) {
+			if (target.apis.includes(api)) {
+				applies = true;
+				break;
+			}
+		}
+		if (!applies) continue;
+		mapped ??= { ...compat };
+		const value = compat[from];
+		delete mapped[from];
+		for (const { to, apis, mapValue } of targets) {
+			if (!apis.includes(api) || to in mapped) continue;
+			mapped[to] = mapValue ? mapValue(value) : value;
+		}
+	}
+	// supportsMaxOutputTokens maps to a model-level OMP field, not compat.
+	if (
+		SUPPORTS_MAX_OUTPUT_TOKENS_APIS.includes(api) &&
+		"supportsMaxOutputTokens" in compat
+	) {
+		mapped ??= { ...compat };
+		delete mapped.supportsMaxOutputTokens;
+	}
+	return mapped ?? compat;
+}
+
+function piOmitMaxOutputTokens(
+	piOptions: Record<string, unknown> | undefined,
+	api: string,
+): boolean | undefined {
+	if (
+		!SUPPORTS_MAX_OUTPUT_TOKENS_APIS.includes(api) ||
+		typeof piOptions?.supportsMaxOutputTokens !== "boolean"
+	) {
+		return undefined;
+	}
+	return !piOptions.supportsMaxOutputTokens;
+}
+
 /**
  * Maps a PlexusModelDescriptor to an Oh My Pi ProviderModelConfig entry
  * suitable for use in pi.registerProvider({ models: [...] }).
@@ -143,12 +270,22 @@ export function descriptorToOhMyPiModel(
 			: {}),
 	};
 
+	const api = descriptor.preferredApi;
+	// Map each pi-dialect source before merging so server values keep their
+	// precedence over the heuristic and bundled catalog.
+	const piOptions = descriptor.piOptions
+		? mapPiCompatToOmp(descriptor.piOptions, api)
+		: undefined;
+	const omitMaxOutputTokens = piOmitMaxOutputTokens(descriptor.piOptions, api);
 	// Derive Chat Completions defaults from the upstream, not the Plexus URL.
 	let compat: Record<string, unknown> | undefined;
-	if (descriptor.preferredApi === "openai-completions") {
-		const heuristic = detectOpenAICompletionsCompat(
-			descriptor.piProvider ?? descriptor.provider,
-			descriptor.baseUrl,
+	if (api === "openai-completions") {
+		const heuristic = mapPiCompatToOmp(
+			detectOpenAICompletionsCompat(
+				descriptor.piProvider ?? descriptor.provider,
+				descriptor.baseUrl,
+			),
+			api,
 		);
 		// pi_options override heuristics — the Plexus server knows best
 		const builtinCompat = builtinModel?.compat as
@@ -156,11 +293,11 @@ export function descriptorToOhMyPiModel(
 		compat = {
 			...heuristic,
 			...(builtinCompat ?? {}),
-			...(descriptor.piOptions ?? {}),
+			...(piOptions ?? {}),
 		};
-	} else if (descriptor.piOptions) {
+	} else if (piOptions) {
 		// For non-openai-completions dialects that still carry pi_options, pass them through
-		compat = descriptor.piOptions;
+		compat = piOptions;
 	} else if (builtinModel?.compat) {
 		compat = builtinModel.compat as Record<string, unknown>;
 	}
@@ -217,6 +354,7 @@ export function descriptorToOhMyPiModel(
 		cost,
 		contextWindow: descriptor.contextWindow,
 		maxTokens: descriptor.maxTokens,
+		...(omitMaxOutputTokens !== undefined ? { omitMaxOutputTokens } : {}),
 		...(serverThinking !== undefined
 			? { thinking: serverThinking }
 			: builtinModel?.thinking !== undefined

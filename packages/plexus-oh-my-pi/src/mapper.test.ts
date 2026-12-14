@@ -360,3 +360,169 @@ describe("descriptorToOhMyPiModel short names", () => {
 		).toBe("Claude Extra Long Name");
 	});
 });
+
+describe("pi_options compat mapping", () => {
+	const base = {
+		name: "Test Model",
+		provider: "plexus" as const,
+		baseUrl: "https://plexus.example.com/v1",
+		reasoning: true,
+		input: ["text" as const],
+		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+		contextWindow: 128_000,
+		maxTokens: 8_000,
+	};
+
+	function map(preferredApi: string, piOptions: Record<string, unknown>) {
+		return descriptorToOhMyPiModel({
+			...base,
+			id: "test-model",
+			preferredApi,
+			piOptions,
+		});
+	}
+
+	test("maps requiresReasoningContentOnAssistantMessages for openai-completions", () => {
+		const model = map("openai-completions", {
+			requiresReasoningContentOnAssistantMessages: true,
+		});
+		expect(model.compat).toMatchObject({
+			requiresReasoningContentForAllAssistantTurns: true,
+		});
+		expect(model.compat).not.toHaveProperty(
+			"requiresReasoningContentOnAssistantMessages",
+		);
+	});
+
+	test("maps supportsMidConvoSystemMessages for anthropic-messages", () => {
+		const model = map("anthropic-messages", {
+			supportsMidConvoSystemMessages: true,
+		});
+		expect(model.compat).toMatchObject({
+			supportsMidConversationSystem: true,
+		});
+		expect(model.compat).not.toHaveProperty("supportsMidConvoSystemMessages");
+	});
+
+	test("maps supportsMidConvoToolChanges for anthropic-messages", () => {
+		const model = map("anthropic-messages", {
+			supportsMidConvoToolChanges: true,
+		});
+		expect(model.compat).toMatchObject({
+			supportsMidConversationToolChanges: true,
+		});
+		expect(model.compat).not.toHaveProperty("supportsMidConvoToolChanges");
+	});
+
+	test("maps supportsMidConvoEffort for anthropic-messages", () => {
+		const model = map("anthropic-messages", {
+			supportsMidConvoEffort: true,
+		});
+		expect(model.compat).toMatchObject({
+			supportsPerMessageEffort: true,
+		});
+		expect(model.compat).not.toHaveProperty("supportsMidConvoEffort");
+	});
+
+	test("maps supportsStrictTools to the Anthropic strict-tool controls", () => {
+		const enabled = map("anthropic-messages", { supportsStrictTools: true });
+		expect(enabled.compat).toMatchObject({
+			supportsStrictMode: true,
+			disableStrictTools: false,
+		});
+		expect(enabled.compat).not.toHaveProperty("supportsStrictTools");
+
+		const disabled = map("anthropic-messages", {
+			supportsStrictTools: false,
+		});
+		expect(disabled.compat).toMatchObject({
+			supportsStrictMode: false,
+			disableStrictTools: true,
+		});
+	});
+
+	test.each([
+		"anthropic-messages",
+		"google-generative-ai",
+		"google-vertex",
+		"bedrock-converse-stream",
+	])("maps supportsTemperature for %s", (api) => {
+		const model = map(api, { supportsTemperature: false });
+		expect(model.compat).toMatchObject({ supportsSamplingParams: false });
+		expect(model.compat).not.toHaveProperty("supportsTemperature");
+	});
+
+	test.each([
+		["requiresReasoningContentOnAssistantMessages", "anthropic-messages"],
+		["supportsMidConvoSystemMessages", "openai-completions"],
+		["supportsMidConvoToolChanges", "openai-responses"],
+		["supportsMidConvoEffort", "openai-responses"],
+		["supportsStrictTools", "openai-responses"],
+		["supportsTemperature", "openai-completions"],
+	])("leaves %s unmapped for %s", (key, api) => {
+		const model = map(api, { [key]: true });
+		expect(model.compat).toHaveProperty(key);
+	});
+
+	test("mapped pi_options override the mapped heuristic", () => {
+		const model = descriptorToOhMyPiModel({
+			...base,
+			id: "deepseek-v4",
+			preferredApi: "openai-completions",
+			piProvider: "deepseek",
+			piOptions: { requiresReasoningContentOnAssistantMessages: false },
+		});
+		expect(model.compat).toMatchObject({
+			requiresReasoningContentForAllAssistantTurns: false,
+		});
+	});
+
+	test("an OMP-native pi_options key wins over a mapped pi key", () => {
+		const model = map("anthropic-messages", {
+			supportsStrictTools: true,
+			disableStrictTools: true,
+		});
+		expect(model.compat).toMatchObject({
+			supportsStrictMode: true,
+			disableStrictTools: true,
+		});
+	});
+
+	test("maps supportsMaxOutputTokens to model-level omitMaxOutputTokens", () => {
+		const omitted = map("openai-responses", {
+			supportsMaxOutputTokens: false,
+		});
+		expect(omitted).toHaveProperty("omitMaxOutputTokens", true);
+		expect(omitted.compat).not.toHaveProperty("supportsMaxOutputTokens");
+
+		const sent = map("openai-responses", { supportsMaxOutputTokens: true });
+		expect(sent).toHaveProperty("omitMaxOutputTokens", false);
+	});
+
+	test("leaves supportsMaxOutputTokens unmapped outside the Responses APIs", () => {
+		const model = map("openai-completions", {
+			supportsMaxOutputTokens: false,
+		});
+		expect(model).not.toHaveProperty("omitMaxOutputTokens");
+		expect(model.compat).toHaveProperty("supportsMaxOutputTokens");
+	});
+
+	test("does not map supportsOpenAIGrammarTools to toolSchemaFlavor", () => {
+		const model = map("openai-responses", {
+			supportsOpenAIGrammarTools: true,
+		});
+		expect(model.compat).not.toHaveProperty("toolSchemaFlavor");
+		expect(model.compat).toHaveProperty("supportsOpenAIGrammarTools");
+	});
+
+	test.each(["openai-completions", "anthropic-messages"])(
+		"does not map supportsMidConvoToolAdditions for %s",
+		(api) => {
+			const model = map(api, { supportsMidConvoToolAdditions: true });
+			expect(model.compat).not.toHaveProperty(
+				"supportsMidConversationToolChanges",
+			);
+			expect(model.compat).toHaveProperty("supportsMidConvoToolAdditions");
+		},
+	);
+});

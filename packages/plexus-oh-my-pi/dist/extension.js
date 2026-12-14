@@ -32323,6 +32323,86 @@ init_utils();
 init_codex();
 
 // src/mapper.ts
+var PI_TO_OMP_COMPAT_MAPPINGS = {
+  requiresReasoningContentOnAssistantMessages: [
+    {
+      to: "requiresReasoningContentForAllAssistantTurns",
+      apis: ["openai-completions"]
+    }
+  ],
+  supportsMidConvoSystemMessages: [
+    { to: "supportsMidConversationSystem", apis: ["anthropic-messages"] }
+  ],
+  supportsMidConvoToolChanges: [
+    {
+      to: "supportsMidConversationToolChanges",
+      apis: ["anthropic-messages"]
+    }
+  ],
+  supportsMidConvoEffort: [
+    { to: "supportsPerMessageEffort", apis: ["anthropic-messages"] }
+  ],
+  supportsStrictTools: [
+    { to: "supportsStrictMode", apis: ["anthropic-messages"] },
+    {
+      to: "disableStrictTools",
+      apis: ["anthropic-messages"],
+      mapValue: (value) => typeof value === "boolean" ? !value : value
+    }
+  ],
+  supportsTemperature: [
+    {
+      to: "supportsSamplingParams",
+      apis: [
+        "anthropic-messages",
+        "google-generative-ai",
+        "google-vertex",
+        "bedrock-converse-stream"
+      ]
+    }
+  ]
+};
+var PI_TO_OMP_COMPAT_ENTRIES = Object.entries(PI_TO_OMP_COMPAT_MAPPINGS);
+var SUPPORTS_MAX_OUTPUT_TOKENS_APIS = [
+  "openai-responses",
+  "azure-openai-responses",
+  "openai-codex-responses"
+];
+function mapPiCompatToOmp(compat, api) {
+  let mapped;
+  for (const [from, targets] of PI_TO_OMP_COMPAT_ENTRIES) {
+    if (!(from in compat))
+      continue;
+    let applies = false;
+    for (const target of targets) {
+      if (target.apis.includes(api)) {
+        applies = true;
+        break;
+      }
+    }
+    if (!applies)
+      continue;
+    mapped ??= { ...compat };
+    const value = compat[from];
+    delete mapped[from];
+    for (const { to, apis, mapValue } of targets) {
+      if (!apis.includes(api) || to in mapped)
+        continue;
+      mapped[to] = mapValue ? mapValue(value) : value;
+    }
+  }
+  if (SUPPORTS_MAX_OUTPUT_TOKENS_APIS.includes(api) && "supportsMaxOutputTokens" in compat) {
+    mapped ??= { ...compat };
+    delete mapped.supportsMaxOutputTokens;
+  }
+  return mapped ?? compat;
+}
+function piOmitMaxOutputTokens(piOptions, api) {
+  if (!SUPPORTS_MAX_OUTPUT_TOKENS_APIS.includes(api) || typeof piOptions?.supportsMaxOutputTokens !== "boolean") {
+    return;
+  }
+  return !piOptions.supportsMaxOutputTokens;
+}
 function serverEffortThinking(descriptor, builtinThinking) {
   if (descriptor.preferredApi !== "openai-completions" && descriptor.preferredApi !== "openai-responses") {
     return;
@@ -32376,17 +32456,20 @@ function descriptorToOhMyPiModel(descriptor, options = {}) {
       }))
     } : {}
   };
+  const api = descriptor.preferredApi;
+  const piOptions = descriptor.piOptions ? mapPiCompatToOmp(descriptor.piOptions, api) : undefined;
+  const omitMaxOutputTokens = piOmitMaxOutputTokens(descriptor.piOptions, api);
   let compat;
-  if (descriptor.preferredApi === "openai-completions") {
-    const heuristic = detectOpenAICompletionsCompat(descriptor.piProvider ?? descriptor.provider, descriptor.baseUrl);
+  if (api === "openai-completions") {
+    const heuristic = mapPiCompatToOmp(detectOpenAICompletionsCompat(descriptor.piProvider ?? descriptor.provider, descriptor.baseUrl), api);
     const builtinCompat = builtinModel?.compat;
     compat = {
       ...heuristic,
       ...builtinCompat ?? {},
-      ...descriptor.piOptions ?? {}
+      ...piOptions ?? {}
     };
-  } else if (descriptor.piOptions) {
-    compat = descriptor.piOptions;
+  } else if (piOptions) {
+    compat = piOptions;
   } else if (builtinModel?.compat) {
     compat = builtinModel.compat;
   }
@@ -32415,6 +32498,7 @@ function descriptorToOhMyPiModel(descriptor, options = {}) {
     cost,
     contextWindow: descriptor.contextWindow,
     maxTokens: descriptor.maxTokens,
+    ...omitMaxOutputTokens !== undefined ? { omitMaxOutputTokens } : {},
     ...serverThinking !== undefined ? { thinking: serverThinking } : builtinModel?.thinking !== undefined ? { thinking: builtinModel.thinking } : {},
     ...builtinModel?.headers !== undefined ? { headers: builtinModel.headers } : {},
     ...compat !== undefined ? { compat } : {}

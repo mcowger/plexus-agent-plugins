@@ -260,6 +260,98 @@ describe("models-file round-trip", () => {
 		}
 	});
 
+	test("mapped pi_options survive the models.yml compat allowlist", async () => {
+		setup();
+		const [chat] = convertDescriptors(
+			[
+				{
+					id: "chat",
+					preferred_api: "chat_completions",
+					pi_options: {
+						requiresReasoningContentOnAssistantMessages: true,
+						supportsMidConvoSystemMessages: true,
+					},
+				},
+			],
+			BASE_URL,
+		).map((descriptor) => descriptorToOhMyPiModel(descriptor));
+		const [anthropic] = convertDescriptors(
+			[
+				{
+					id: "anthropic",
+					preferred_api: "messages",
+					pi_options: {
+						supportsTemperature: false,
+						supportsMidConvoSystemMessages: true,
+						supportsMidConvoToolChanges: true,
+						supportsMidConvoEffort: true,
+						supportsStrictTools: true,
+						supportsOpenAIGrammarTools: true,
+					},
+				},
+			],
+			BASE_URL,
+		).map((descriptor) => descriptorToOhMyPiModel(descriptor));
+		const [responses] = convertDescriptors(
+			[
+				{
+					id: "responses",
+					preferred_api: "responses",
+					pi_options: { supportsMaxOutputTokens: false },
+				},
+			],
+			BASE_URL,
+		).map((descriptor) => descriptorToOhMyPiModel(descriptor));
+
+		await writePlexusModelsBlock({
+			baseUrl: BASE_URL,
+			auth: { apiKey: "PLEXUS_API_KEY", authHeader: true },
+			models: [chat!, anthropic!, responses!],
+		});
+
+		const block = readPlexusModelsBlock();
+		const chatCompat = block?.models.find((model) => model.id === "chat")
+			?.compat as Record<string, unknown> | undefined;
+		expect(chatCompat).toMatchObject({
+			requiresReasoningContentForAllAssistantTurns: true,
+		});
+		expect(chatCompat).not.toHaveProperty(
+			"requiresReasoningContentOnAssistantMessages",
+		);
+		expect(chatCompat).not.toHaveProperty("supportsMidConvoSystemMessages");
+
+		const anthropicCompat = block?.models.find(
+			(model) => model.id === "anthropic",
+		)?.compat as Record<string, unknown> | undefined;
+		expect(anthropicCompat).toMatchObject({
+			supportsSamplingParams: false,
+			supportsMidConversationSystem: true,
+			supportsMidConversationToolChanges: true,
+			supportsPerMessageEffort: true,
+			supportsStrictMode: true,
+			disableStrictTools: false,
+		});
+		expect(anthropicCompat).not.toHaveProperty("supportsTemperature");
+		expect(anthropicCompat).not.toHaveProperty("supportsStrictTools");
+		expect(anthropicCompat).not.toHaveProperty("supportsOpenAIGrammarTools");
+
+		const responsesModel = block?.models.find(
+			(model) => model.id === "responses",
+		);
+		expect(responsesModel).toHaveProperty("omitMaxOutputTokens", true);
+		expect(responsesModel?.compat).not.toHaveProperty(
+			"supportsMaxOutputTokens",
+		);
+
+		const auth = await AuthStorage.create(":memory:");
+		try {
+			const registry = new ModelRegistry(auth, join(dir, "models.yml"));
+			expectNoDroppedEntries(registry);
+		} finally {
+			auth.close();
+		}
+	});
+
 	test("the generated compat allowlist matches the installed Oh My Pi schema", () => {
 		const { compat, whenThinking } = getOmpCompatKeySets();
 		expect(Object.keys(OMP_COMPAT_KEYS).sort()).toEqual(compat);
