@@ -24979,6 +24979,13 @@ async function fetchPlexusModels(apiKey, modelsUrl, timeoutMs = DEFAULT_MODELS_F
     clearTimeout(timer);
   }
 }
+// ../plexus-models/src/session-identity.ts
+var MAX_ID_LENGTH = 255;
+var MAX_ROOT_DEPTH = 8;
+function cleanId(value) {
+  const trimmed = value.trim();
+  return trimmed.length > 0 && trimmed.length <= MAX_ID_LENGTH ? trimmed : undefined;
+}
 // ../plexus-models/src/suppress.ts
 function parseSuppressionPatterns2(raw) {
   if (!raw)
@@ -32526,8 +32533,6 @@ function normalizeProviderConnectionClosed(message, providerName) {
 import { existsSync as existsSync2 } from "fs";
 import path2 from "path";
 var STAMP_FIELD = "x_plexus";
-var MAX_ID_LENGTH = 255;
-var MAX_ROOT_DEPTH = 8;
 var SESSION_FILE_ID_RE = /^[0-9T-]+Z_(.+)\.jsonl$/;
 function resolvePlexusIdentity(session) {
   const file = session.getSessionFile();
@@ -32564,10 +32569,6 @@ function stampPayload(payload, identity) {
   if (identity.agentId)
     stamp.agent_id = identity.agentId;
   return { ...payload, [STAMP_FIELD]: stamp };
-}
-function cleanId(value) {
-  const trimmed = value.trim();
-  return trimmed.length > 0 && trimmed.length <= MAX_ID_LENGTH ? trimmed : undefined;
 }
 
 // src/models-file.ts

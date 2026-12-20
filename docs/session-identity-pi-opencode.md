@@ -28,7 +28,8 @@ anything else touches the body, on all four inference routes
 `x-plexus-session-id` / `x-plexus-agent-id` header still outranks the stamp.
 
 See `packages/plexus-oh-my-pi/src/session-identity.ts` for the reference
-implementation: root resolution, id cleaning, and the stamp shape.
+implementation of root resolution and the stamp shape, and
+`packages/plexus-models/src/session-identity.ts` for id cleaning.
 
 ## Deploy order is a hard requirement
 
@@ -100,15 +101,14 @@ Implementation: `packages/plexus-opencode-v2/src/plugin.ts`
 ## Shared identity logic
 
 The chain walk, id cleaning, and header setting live in
-`packages/plexus-oh-my-pi/src/session-identity.ts`
+`packages/plexus-models/src/session-identity.ts`
 (`resolvePlexusIdentityFromChain`, `setPlexusIdentityHeaders`,
-`PLEXUS_SESSION_HEADER_NAME`/`PLEXUS_AGENT_HEADER_NAME`). Both Pi and
-OpenCode import it by relative path. This does not violate the
-`plexus-models`-stays-host-free rule: the module's only runtime imports are
-`node:fs`/`node:path`, and its host types (`ReadonlySessionManager`, `Model`)
-are `import type` only, so it bundles cleanly into either host. It is _not_
-in `plexus-models` because that package is the host-agnostic data layer and
-this is adapter plumbing.
+`PLEXUS_SESSION_HEADER_NAME`/`PLEXUS_AGENT_HEADER_NAME`), re-exported from the
+`plexus-models` barrel. The module has no imports, so it respects the
+host-free rule, and Pi, OpenCode and Oh My Pi all consume it through
+`plexus-models` rather than reaching into each other's packages. Only the
+OMP-specific parts (file-layout root resolution, `stampPayload`) remain in
+`packages/plexus-oh-my-pi/src/session-identity.ts`.
 
 ## Live verification (remaining)
 

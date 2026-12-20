@@ -6,8 +6,7 @@
  * OpenCode exposes the hierarchy through `session.get` (`SessionInfo.parentID`,
  * set for sub-agent sessions by the core task tool), so the root is the top of
  * the parentID chain. The shared walk and header logic live in
- * `plexus-oh-my-pi/src/session-identity.ts`; that module is type-only-safe to
- * import here because its runtime imports are `node:fs`/`node:path` only.
+ * `plexus-models/src/session-identity.ts`.
  *
  * Caveat: DEPLOY ORDER MATTERS for the headers too. A Plexus server that
  * predates `takeSessionIdentity` does not read these headers, so sub-agent
@@ -19,7 +18,7 @@ import {
 	resolvePlexusIdentityFromChain,
 	type PlexusSessionIdentity,
 	setPlexusIdentityHeaders,
-} from "../../plexus-oh-my-pi/src/session-identity.ts";
+} from "../../plexus-models/src/index.ts";
 
 /**
  * Resolves the Plexus identity for a session by walking its parentID chain to

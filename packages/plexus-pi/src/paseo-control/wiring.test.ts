@@ -25,7 +25,11 @@ function fakePi() {
 	>();
 	const entries: Array<{ customType: string; data: unknown }> = [];
 	let provider:
-		{ refreshModels: (context: unknown) => Promise<unknown> } | undefined;
+		| {
+				getModels: () => readonly unknown[];
+				refreshModels: (context: unknown) => Promise<unknown>;
+		  }
+		| undefined;
 	const api = {
 		on: (event: string, handler: Handler) => {
 			handlers.set(event, [...(handlers.get(event) ?? []), handler]);
@@ -36,11 +40,8 @@ function fakePi() {
 		) => {
 			commands.set(name, options);
 		},
-		registerProvider: (
-			_name: string,
-			config: { refreshModels: (context: unknown) => Promise<unknown> },
-		) => {
-			provider = config;
+		registerProvider: (registered: NonNullable<typeof provider>) => {
+			provider = registered;
 		},
 		appendEntry: (customType: string, data: unknown) => {
 			entries.push({ customType, data });
@@ -145,15 +146,16 @@ describe("plexusExtension wiring for plexuspi-control", () => {
 
 	test("returns an empty catalog during an offline restore without stored models", async () => {
 		const pi = fakePi();
-		plexusExtension(pi.api);
-		const config = pi.providerConfig();
-		if (!config) throw new Error("provider was not registered");
-		expect(await config.refreshModels({ allowNetwork: false })).toEqual([]);
+		await plexusExtension(pi.api);
+		const provider = pi.providerConfig();
+		if (!provider) throw new Error("provider was not registered");
+		await provider.refreshModels({ allowNetwork: false });
+		expect(provider.getModels()).toEqual([]);
 	});
 
 	test("registers exactly one before_provider_request injector, before and after activation", async () => {
 		const pi = fakePi();
-		plexusExtension(pi.api);
+		await plexusExtension(pi.api);
 		expect(pi.providerCount()).toBe(1);
 		expect(pi.injectorCount()).toBe(1);
 
@@ -170,7 +172,7 @@ describe("plexusExtension wiring for plexuspi-control", () => {
 
 	test("injects the selected tier once, and only after an authenticated request", async () => {
 		const pi = fakePi();
-		plexusExtension(pi.api);
+		await plexusExtension(pi.api);
 		await loadCatalog(pi);
 		const ctx = createFakeContext({ model }).ctx;
 		await pi.fire(
@@ -199,7 +201,7 @@ describe("plexusExtension wiring for plexuspi-control", () => {
 
 	test("with the env key set but no request, the control module adds no state or entries", async () => {
 		const pi = fakePi();
-		plexusExtension(pi.api);
+		await plexusExtension(pi.api);
 		await loadCatalog(pi);
 		const ctx = createFakeContext({ model }).ctx;
 		await pi.fire(

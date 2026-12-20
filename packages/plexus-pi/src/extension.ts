@@ -4,7 +4,7 @@
  * Auth: API key is stored by pi's credential store (persisted in auth.json).
  *       It may also be pre-seeded via the PLEXUS_API_KEY env var.
  *
- * Model discovery: Pi 0.85.1+ runs the provider's refreshModels hook in two
+ * Model discovery: pi runs the provider's refreshModels hook in two
  *       phases — a cache-restore phase (allowNetwork: false, read-only
  *       context.stored snapshot) followed by a network phase with the resolved
  *       credential — at startup, after /login, when /model opens, and from
@@ -23,8 +23,6 @@ import type {
 	GoogleApiThinkingLevel,
 	Model,
 	ModelThinkingLevel,
-	OAuthCredentials,
-	OAuthLoginCallbacks,
 	Provider,
 	RefreshModelsContext,
 } from "@earendil-works/pi-ai";
@@ -33,9 +31,17 @@ import type {
 	ExtensionAPI,
 	ExtensionCommandContext,
 	ModelRegistry,
-	ProviderConfig,
 	ProviderModelConfig,
 } from "@earendil-works/pi-coding-agent";
+// Runtime import: pi aliases the package root to its compat entrypoint for
+// extensions, and the build keeps this specifier external.
+import {
+	anthropicMessagesApi,
+	createProvider,
+	googleGenerativeAIApi,
+	openAICompletionsApi,
+	openAIResponsesApi,
+} from "@earendil-works/pi-ai/compat";
 import {
 	adjustBaseUrl,
 	convertDescriptors,
@@ -43,8 +49,12 @@ import {
 	isModelSuppressed,
 	resolveApiKeyEnvValue,
 	resolvePlexusApiKey,
+	resolvePlexusIdentityFromChain,
+	setPlexusIdentityHeaders,
 	type PlexusApiModel,
+	type PlexusSessionIdentity,
 } from "../../plexus-models/src/index.ts";
+import { createPlexusApiKeyAuth } from "./auth.ts";
 import { readStoredModelsSync } from "./cache.ts";
 import {
 	getApiKeyEnvSetting,
@@ -59,10 +69,9 @@ import type { ContextPolicy } from "./context-policy.ts";
 import { normalizeMalformedFunctionCall } from "./gemini-malformed-retry.ts";
 import { log } from "./log.ts";
 import {
-	resolvePlexusIdentityFromChain,
-	type PlexusSessionIdentity,
-	setPlexusIdentityHeaders,
-} from "../../plexus-oh-my-pi/src/session-identity.ts";
+	readPlexusModelsBlock,
+	writePlexusModelsBlock,
+} from "./models-file.ts";
 import { descriptorToPiModel, MINIMUM_OUTPUT_TOKENS } from "./mapper.ts";
 import { createPlexuspiControl } from "./paseo-control/control.ts";
 import {
@@ -78,10 +87,7 @@ import {
 import { type ShortNameEntry, ShortNameEntrySchema } from "./short-names.ts";
 
 const PROVIDER_NAME = "plexus";
-const PLEXUS_CREDENTIAL_EXPIRES_AT = 253_402_300_799_000;
 const PLACEHOLDER_BASE_URL = "http://localhost/v1";
-
-type PlexusCredentials = OAuthCredentials & { plexusBaseUrl?: string };
 
 type StoredContextPolicyMetadata = { policy: ContextPolicy; fetchedAt: number };
 type ContextPolicyBearingModel = ProviderModelConfig & {
@@ -365,75 +371,6 @@ function getSessionThinkingLevel(
 	}
 }
 
-/** A model carrying optional static request headers. */
-interface HeaderBearingModel {
-	id: string;
-	headers?: Record<string, string>;
-}
-
-/**
- * Override stored API keys across all dialects, preserving native headers.
- *
- * Registering this as a native provider makes pi delete the extension provider
- * config, so per-model headers copied from the built-in mapper would otherwise
- * vanish from request auth. Pi only merges headers carried on model objects, so
- * re-attach them here. The header source is read live, so models that arrive
- * from a refresh after the swap keep their headers too.
- */
-export function withAuthoritativeApiKeyEnv(
-	provider: Provider,
-	setting: { name: string; explicit: boolean },
-	getHeaderModels: () => ReadonlyArray<HeaderBearingModel> = () => [],
-): Provider {
-	const apiKey = provider.auth.apiKey;
-	if (!apiKey) return provider;
-
-	const withModelHeaders = <TModel extends HeaderBearingModel>(
-		models: readonly TModel[],
-	): TModel[] => {
-		const headersById = new Map<string, Record<string, string>>();
-		for (const model of getHeaderModels()) {
-			if (model.headers) headersById.set(model.id, model.headers);
-		}
-		if (headersById.size === 0) return [...models];
-		return models.map((model) => {
-			const headers = headersById.get(model.id);
-			return headers
-				? { ...model, headers: { ...model.headers, ...headers } }
-				: model;
-		});
-	};
-
-	return {
-		...provider,
-		auth: {
-			...provider.auth,
-			apiKey: {
-				...apiKey,
-				resolve: async (input) => {
-					const envValue = await input.ctx.env(setting.name);
-					const envKey = resolveApiKeyEnvValue(setting, envValue);
-					if (envKey === undefined) return apiKey.resolve(input);
-					const result = await apiKey.resolve({
-						...input,
-						credential: {
-							type: "api_key",
-							key: envKey,
-							...(input.credential?.env ? { env: input.credential.env } : {}),
-						},
-					});
-					return result
-						? { ...result, source: `${setting.name} (apiKeyEnv)` }
-						: result;
-				},
-			},
-		},
-		getModels: () => withModelHeaders(provider.getModels()),
-		getAllModels: () =>
-			withModelHeaders(provider.getAllModels?.() ?? provider.getModels()),
-	};
-}
-
 /**
  * Host adapter for the session-scoped policy controller. The active model is
  * cached from this session's own event handlers, and the advertisement is read
@@ -505,7 +442,7 @@ export function createPolicyHost(deps: {
 	};
 }
 
-export default function plexusExtension(pi: ExtensionAPI): void {
+export default async function plexusExtension(pi: ExtensionAPI): Promise<void> {
 	const state: PlexusInstanceState = {
 		models: [],
 		catalogSource: "none",
@@ -541,9 +478,14 @@ export default function plexusExtension(pi: ExtensionAPI): void {
 	const suppressPatterns = getSuppressedModels();
 
 	const storedCatalog = readStoredModelsSync();
-	const startupModels = (storedCatalog?.models ?? []).filter(
-		(model) =>
-			!isModelSuppressed({ id: model.id, name: model.name }, suppressPatterns),
+	let startupModels = rebaseModels(
+		(storedCatalog?.models ?? []).filter(
+			(model) =>
+				!isModelSuppressed(
+					{ id: model.id, name: model.name },
+					suppressPatterns,
+				),
+		),
 	);
 
 	state.models = startupModels;
@@ -616,36 +558,44 @@ export default function plexusExtension(pi: ExtensionAPI): void {
 		normalizeMalformedFunctionCall(event.message, PROVIDER_NAME),
 	);
 
-	pi.registerProvider(PROVIDER_NAME, {
-		api: "openai-completions" as Api,
-		// Register the env-var template with the configured variable name. It is
-		// only registered when the variable is present: pi's credential
-		// resolution throws on unresolvable templates during catalog refresh,
-		// whereas providers without an apiKey auth are skipped silently.
-		...(envApiKey ? { apiKey: `\${${apiKeyEnvName}}` } : {}),
-		authHeader: true,
-		baseUrl: startupBaseUrl ?? PLACEHOLDER_BASE_URL,
-		models: startupModels,
-		refreshModels: (context) => refreshPlexusModels(state, context),
-		oauth: createPlexusLoginProvider(),
-	});
-
-	// Apply native auth at request time so environment keys override saved
-	// credentials consistently across every model dialect.
-	if (envApiKey !== undefined) {
-		let authOverrideApplied = false;
-		pi.on("session_start", (_event, ctx) => {
-			if (authOverrideApplied) return;
-			const composed = ctx.modelRegistry.getProvider(PROVIDER_NAME);
-			if (!composed?.auth.apiKey) {
-				throw new Error("Plexus API-key auth is unavailable");
-			}
-			pi.registerProvider(
-				withAuthoritativeApiKeyEnv(composed, apiKeySetting, () => state.models),
+	// No stored catalog (first run). pi resolves `--model` and `--list-models`
+	// right after the factory settles, before any network refresh, so without
+	// rows now a Plexus-only setup exits with `Model "plexus/..." not found`.
+	// A login-stored key is unreachable here; an env key is.
+	const startupModelsUrl = getModelsUrl();
+	if (
+		startupModels.length === 0 &&
+		envApiKey &&
+		startupBaseUrl &&
+		startupModelsUrl
+	) {
+		try {
+			const { models: apiModels } = await fetchPlexusModels(
+				envApiKey,
+				startupModelsUrl,
+				STARTUP_BOOTSTRAP_TIMEOUT_MS,
 			);
-			authOverrideApplied = true;
-		});
+			startupModels = buildPiModels(
+				apiModels,
+				startupBaseUrl,
+				suppressPatterns,
+			);
+			if (startupModels.length > 0) {
+				state.models = startupModels;
+				state.catalogSource = "live refresh";
+				void policy.reconcile();
+			}
+			log("startup bootstrap: fetched", { count: startupModels.length });
+		} catch (error) {
+			log("startup bootstrap: fetch failed", { error: String(error) });
+		}
 	}
+
+	pi.registerProvider(createPlexusProvider(state, startupBaseUrl));
+
+	// Keep the models.json fallback in step with the catalog this process
+	// starts from, so extension-less processes see it without a refresh.
+	if (startupModels.length > 0) await syncModelsFile(startupModels);
 
 	// -------------------------------------------------------------------------
 	// /plexus command
@@ -682,13 +632,116 @@ export default function plexusExtension(pi: ExtensionAPI): void {
 	});
 }
 
+type CatalogModel = ContextPolicyBearingModel &
+	ServiceTierBearingModel &
+	ShortNameBearingModel;
+
+/**
+ * Maps raw Plexus API models to pi model configs and attaches the
+ * server-advertised policy extras (context policy, service tiers, short name)
+ * that ride along on each model through pi's models-store.json persistence.
+ */
+function buildPiModels(
+	apiModels: PlexusApiModel[],
+	baseUrl: string,
+	suppress: ReturnType<typeof getSuppressedModels>,
+): CatalogModel[] {
+	const fetchedAt = Date.now();
+	const descriptors = convertDescriptors(apiModels, baseUrl, suppress);
+	const piModels = descriptors.map(descriptorToPiModel) as CatalogModel[];
+	const byId = new Map(piModels.map((model) => [model.id, model]));
+	for (const model of apiModels) {
+		const piModel = byId.get(model.id);
+		if (!piModel) continue;
+		const policy = contextPolicyFromApiModel(model);
+		if (policy) piModel.plexusContextPolicy = { policy, fetchedAt };
+		piModel.plexusServiceTiers = {
+			policy: serviceTierPolicyFromApiModel(model),
+			fetchedAt,
+		};
+		// Reconcile against the raw wire value so the persisted prop is
+		// always schema-valid, even if the descriptor path carried something
+		// the snapshot schema rejects.
+		const shortName = shortNameEntryFromApiModel(model);
+		if (shortName) piModel.plexusShortName = shortName.shortName;
+		else delete piModel.plexusShortName;
+	}
+	return piModels;
+}
+
+/**
+ * Bounds the first-run catalog fetch, which delays startup until the first
+ * catalog is available.
+ */
+const STARTUP_BOOTSTRAP_TIMEOUT_MS = 5_000;
+
 // ---------------------------------------------------------------------------
 // Catalog refresh (driven by pi's ModelRuntime)
 // ---------------------------------------------------------------------------
+function createPlexusProvider(
+	state: PlexusInstanceState,
+	startupBaseUrl: string | null,
+): Provider {
+	const base = createProvider({
+		id: PROVIDER_NAME,
+		name: "Plexus",
+		baseUrl: startupBaseUrl ?? PLACEHOLDER_BASE_URL,
+		auth: { apiKey: createPlexusApiKeyAuth() },
+		models: [],
+		api: {
+			"openai-completions": openAICompletionsApi(),
+			"openai-responses": openAIResponsesApi(),
+			"anthropic-messages": anthropicMessagesApi(),
+			"google-generative-ai": googleGenerativeAIApi(),
+		},
+	});
+	const current = () => state.models as unknown as readonly Model<Api>[];
+	return {
+		...base,
+		getModels: current,
+		getAllModels: current,
+		refreshModels: (context) => refreshPlexusModels(state, context),
+	};
+}
+
+/** Re-points rows at the configured base URL (it may have changed since they were stored). */
+function rebaseModels<T extends { api?: string; baseUrl?: string }>(
+	models: T[],
+): T[] {
+	const modelsUrl = getModelsUrl();
+	if (!modelsUrl) return models;
+	const apiBase = modelsUrl.replace(/\/models$/, "");
+	return models.map((model) => {
+		if (!model.api) return model;
+		const baseUrl = adjustBaseUrl(apiBase, model.api as Api);
+		return model.baseUrl === baseUrl ? model : { ...model, baseUrl };
+	});
+}
+
+/** Mirrors the catalog into models.json; never throws (it is a fallback). */
+async function syncModelsFile(
+	models: readonly ProviderModelConfig[],
+): Promise<void> {
+	const modelsUrl = getModelsUrl();
+	if (!modelsUrl || models.length === 0) return;
+	try {
+		const result = await writePlexusModelsBlock({
+			baseUrl: modelsUrl.replace(/\/models$/, ""),
+			apiKeyEnv: getApiKeyEnvSetting().name,
+			models,
+		});
+		if (result === "written") {
+			log("models.json fallback written", { count: models.length });
+		}
+	} catch (error) {
+		log("models.json fallback not written", { error: String(error) });
+	}
+}
+
 async function refreshPlexusModels(
 	state: PlexusInstanceState,
 	context: RefreshModelsContext,
-): Promise<ProviderModelConfig[]> {
+): Promise<void> {
 	const baseUrl = getBaseUrl();
 	const modelsUrl = getModelsUrl();
 	const setting = getApiKeyEnvSetting();
@@ -716,11 +769,10 @@ async function refreshPlexusModels(
 					void state.policy?.reconcile();
 				},
 			});
-			return filteredCurrent;
+			return;
 		}
-		const restored = await restoreStoredModels(state, context);
-		if (restored) return restored;
-		if (!context.allowNetwork) return [];
+		if (await restoreStoredModels(state, context)) return;
+		if (!context.allowNetwork) return;
 		throw new Error(
 			!modelsUrl || !baseUrl
 				? "Plexus base URL not configured. Run /login plexus first."
@@ -736,34 +788,9 @@ async function refreshPlexusModels(
 			undefined,
 			context.signal,
 		);
-		const fetchedAt = Date.now();
+		const piModels = buildPiModels(apiModels, baseUrl, suppress);
 
-		const descriptors = convertDescriptors(apiModels, baseUrl, suppress);
-		const piModels = descriptors.map(descriptorToPiModel) as Array<
-			ContextPolicyBearingModel &
-				ServiceTierBearingModel &
-				ShortNameBearingModel
-		>;
-		const eligibleIds = new Set(piModels.map((model) => model.id));
-		for (const model of apiModels) {
-			if (!eligibleIds.has(model.id)) continue;
-			const piModel = piModels.find((candidate) => candidate.id === model.id);
-			if (!piModel) continue;
-			const policy = contextPolicyFromApiModel(model);
-			if (policy) piModel.plexusContextPolicy = { policy, fetchedAt };
-			piModel.plexusServiceTiers = {
-				policy: serviceTierPolicyFromApiModel(model),
-				fetchedAt,
-			};
-			// Reconcile against the raw wire value so the persisted prop is
-			// always schema-valid, even if the descriptor path carried something
-			// the snapshot schema rejects.
-			const shortName = shortNameEntryFromApiModel(model);
-			if (shortName) piModel.plexusShortName = shortName.shortName;
-			else delete piModel.plexusShortName;
-		}
-
-		// pi publishes the returned list in memory but does not persist it —
+		// pi publishes the update in memory but does not persist it —
 		// persistence is provider-owned via generation-checked publish().
 		const published = await context.publish({
 			persist: {
@@ -778,10 +805,11 @@ async function refreshPlexusModels(
 		});
 		if (!published) {
 			log("refreshModels: publication superseded by a newer refresh", {});
+			return;
 		}
 
+		await syncModelsFile(piModels);
 		log("refreshModels: fetched", { count: piModels.length });
-		return piModels;
 	} catch (error) {
 		log("refreshModels: fetch failed", { error: String(error) });
 		throw error;
@@ -791,12 +819,14 @@ async function refreshPlexusModels(
 async function restoreStoredModels(
 	state: PlexusInstanceState,
 	context: RefreshModelsContext,
-): Promise<ProviderModelConfig[] | undefined> {
+): Promise<boolean> {
 	const stored = context.stored;
-	if (!stored || stored.models.length === 0) return undefined;
+	if (!stored || stored.models.length === 0) return false;
 	const suppress = getSuppressedModels();
-	const models = (stored.models as unknown as ProviderModelConfig[]).filter(
-		(m) => !isModelSuppressed({ id: m.id, name: m.name }, suppress),
+	const models = rebaseModels(
+		(stored.models as unknown as ProviderModelConfig[]).filter(
+			(m) => !isModelSuppressed({ id: m.id, name: m.name }, suppress),
+		),
 	);
 	// Nothing new to persist (the snapshot came from the store); only adopt it
 	// as our in-memory list, generation-checked so a newer refresh wins.
@@ -808,7 +838,7 @@ async function restoreStoredModels(
 		},
 	});
 	log("refreshModels: restored from store", { count: models.length });
-	return models;
+	return true;
 }
 
 export function contextPolicyFromApiModel(
@@ -869,66 +899,9 @@ export function shortNameEntryFromApiModel(
 function credentialApiKey(
 	credential: Credential | undefined,
 ): string | undefined {
-	if (!credential) return undefined;
-	if (credential.type === "api_key") return credential.key || undefined;
-	return String(credential.access || credential.refresh || "") || undefined;
-}
-
-function createPlexusLoginProvider(): NonNullable<ProviderConfig["oauth"]> {
-	return {
-		name: "Plexus",
-		async login(callbacks: OAuthLoginCallbacks): Promise<OAuthCredentials> {
-			const baseUrl = (
-				await callbacks.onPrompt({
-					message: "Plexus base URL",
-					placeholder: "https://plexus.example.com",
-				})
-			).trim();
-			if (!baseUrl) throw new Error("Plexus base URL is required.");
-
-			const apiKey = (
-				await callbacks.onPrompt({ message: "Plexus API key" })
-			).trim();
-			if (!apiKey) throw new Error("Plexus API key is required.");
-
-			// Saved before returning so the runtime's automatic post-login catalog
-			// refresh can resolve the base URL.
-			await saveBaseUrl(baseUrl);
-
-			return {
-				access: apiKey,
-				refresh: apiKey,
-				expires: PLEXUS_CREDENTIAL_EXPIRES_AT,
-				plexusBaseUrl: baseUrl,
-			} satisfies PlexusCredentials;
-		},
-		async refreshToken(
-			credentials: OAuthCredentials,
-			signal: AbortSignal,
-		): Promise<OAuthCredentials> {
-			signal.throwIfAborted();
-			return { ...credentials, expires: PLEXUS_CREDENTIAL_EXPIRES_AT };
-		},
-		getApiKey(credentials: OAuthCredentials): string {
-			const setting = getApiKeyEnvSetting();
-			const stored = String(credentials.access || credentials.refresh || "");
-			return (
-				resolvePlexusApiKey(setting, process.env[setting.name], stored) ?? ""
-			);
-		},
-		modifyModels(models, credentials) {
-			const baseUrl = (credentials as PlexusCredentials).plexusBaseUrl;
-			if (!baseUrl) return models;
-			const apiBase = baseUrl.trim().replace(/\/+$/, "").endsWith("/v1")
-				? baseUrl.trim().replace(/\/+$/, "")
-				: `${baseUrl.trim().replace(/\/+$/, "")}/v1`;
-			return models.map((model) =>
-				model.provider === PROVIDER_NAME
-					? { ...model, baseUrl: adjustBaseUrl(apiBase, model.api) }
-					: model,
-			);
-		},
-	};
+	return credential?.type === "api_key"
+		? credential.key || undefined
+		: undefined;
 }
 
 // ---------------------------------------------------------------------------
@@ -982,6 +955,16 @@ async function handleRefresh(
 	);
 }
 
+function fallbackStatus(ctx: ExtensionCommandContext): string {
+	const error = ctx.modelRegistry.getError();
+	if (error?.includes("models.json")) {
+		return `models.json is invalid, so pi ignores it: ${error.split("\n")[0]}`;
+	}
+	const block = readPlexusModelsBlock();
+	const count = Array.isArray(block?.models) ? block.models.length : 0;
+	return block ? `${count} models in models.json` : "not written yet";
+}
+
 async function handleStatus(
 	state: PlexusInstanceState,
 	ctx: ExtensionCommandContext,
@@ -997,6 +980,7 @@ async function handleStatus(
 			`Plexus base URL: ${baseUrl.baseUrl ?? "not configured"} (${baseUrl.source})`,
 			`API key: ${effectiveApiKey ? `${apiKeyEnvName} or host credential` : "not configured"}`,
 			`Catalog: ${state.models.length} models (${state.catalogSource})`,
+			`models.json fallback (--no-extensions): ${fallbackStatus(ctx)}`,
 			"Default model: managed by Pi. Use /model and save the selection there.",
 		].join("\n"),
 		"info",

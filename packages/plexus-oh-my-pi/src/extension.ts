@@ -36,11 +36,11 @@ import type {
 	ProviderModelConfig,
 	ReadonlySessionManager,
 } from "@oh-my-pi/pi-coding-agent";
-import type { PlexusSessionIdentity } from "./session-identity.ts";
 import {
 	convertDescriptors,
 	convertToDescriptor,
 	type PlexusApiModel,
+	type PlexusSessionIdentity,
 	fetchPlexusModels,
 } from "../../plexus-models/src/index.ts";
 import { filterSuppressedModels } from "../../plexus-models/src/convert.ts";

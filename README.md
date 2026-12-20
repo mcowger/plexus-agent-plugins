@@ -13,7 +13,7 @@ Exposes models from a self-hosted [Plexus](https://github.com/mcowger/plexus) AI
 ## Prerequisites
 
 - A running Plexus instance
-- pi 0.85.1 or later (for `plexus-pi`)
+- pi 0.99.0 or later (for `plexus-pi`)
 - OpenCode V2 (for `plexus-opencode-v2`)
 
 ## Installation

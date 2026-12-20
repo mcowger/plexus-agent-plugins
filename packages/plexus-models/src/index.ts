@@ -19,6 +19,15 @@ export {
 	mapPreferredApi,
 } from "./convert.ts";
 
+// Session identity
+export {
+	PLEXUS_AGENT_HEADER_NAME,
+	PLEXUS_SESSION_HEADER_NAME,
+	resolvePlexusIdentityFromChain,
+	setPlexusIdentityHeaders,
+} from "./session-identity.ts";
+export type { PlexusSessionIdentity } from "./session-identity.ts";
+
 // Model suppression
 export {
 	getEnvSuppressedModels,

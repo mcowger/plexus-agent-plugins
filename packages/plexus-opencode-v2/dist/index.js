@@ -101,6 +101,39 @@ async function fetchPlexusModels(apiKey, modelsUrl, timeoutMs = DEFAULT_MODELS_F
     clearTimeout(timer);
   }
 }
+// ../plexus-models/src/session-identity.ts
+var MAX_ID_LENGTH = 255;
+var MAX_ROOT_DEPTH = 8;
+function cleanId(value) {
+  const trimmed = value.trim();
+  return trimmed.length > 0 && trimmed.length <= MAX_ID_LENGTH ? trimmed : undefined;
+}
+var PLEXUS_SESSION_HEADER_NAME = "x-plexus-session-id";
+var PLEXUS_AGENT_HEADER_NAME = "x-plexus-agent-id";
+function resolvePlexusIdentityFromChain(sessionId, getParent) {
+  const agent = cleanId(sessionId);
+  if (!agent)
+    return;
+  let root = agent;
+  let current = agent;
+  for (let depth = 0;depth < MAX_ROOT_DEPTH; depth++) {
+    const parent = getParent(current);
+    const cleaned = parent ? cleanId(parent) : undefined;
+    if (!cleaned || cleaned === current)
+      break;
+    current = cleaned;
+    root = cleaned;
+  }
+  return root === agent ? { sessionId: agent } : { sessionId: root, agentId: agent };
+}
+function setPlexusIdentityHeaders(headers, identity) {
+  if (!identity || typeof headers !== "object" || headers === null)
+    return;
+  headers[PLEXUS_SESSION_HEADER_NAME] = identity.sessionId;
+  if (identity.agentId) {
+    headers[PLEXUS_AGENT_HEADER_NAME] = identity.agentId;
+  }
+}
 // ../plexus-models/src/suppress.ts
 function parseSuppressionPatterns(raw) {
   if (!raw)
@@ -923,40 +956,6 @@ function placeholderModel() {
     enabled: true,
     limit: { context: 1024, output: 1024 }
   };
-}
-
-// ../plexus-oh-my-pi/src/session-identity.ts
-var MAX_ID_LENGTH = 255;
-var MAX_ROOT_DEPTH = 8;
-function cleanId(value) {
-  const trimmed = value.trim();
-  return trimmed.length > 0 && trimmed.length <= MAX_ID_LENGTH ? trimmed : undefined;
-}
-var PLEXUS_SESSION_HEADER_NAME = "x-plexus-session-id";
-var PLEXUS_AGENT_HEADER_NAME = "x-plexus-agent-id";
-function resolvePlexusIdentityFromChain(sessionId, getParent) {
-  const agent = cleanId(sessionId);
-  if (!agent)
-    return;
-  let root = agent;
-  let current = agent;
-  for (let depth = 0;depth < MAX_ROOT_DEPTH; depth++) {
-    const parent = getParent(current);
-    const cleaned = parent ? cleanId(parent) : undefined;
-    if (!cleaned || cleaned === current)
-      break;
-    current = cleaned;
-    root = cleaned;
-  }
-  return root === agent ? { sessionId: agent } : { sessionId: root, agentId: agent };
-}
-function setPlexusIdentityHeaders(headers, identity) {
-  if (!identity || typeof headers !== "object" || headers === null)
-    return;
-  headers[PLEXUS_SESSION_HEADER_NAME] = identity.sessionId;
-  if (identity.agentId) {
-    headers[PLEXUS_AGENT_HEADER_NAME] = identity.agentId;
-  }
 }
 
 // src/session-identity.ts
