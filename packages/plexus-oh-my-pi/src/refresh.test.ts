@@ -115,7 +115,7 @@ test("refresh replaces the live catalog and rebinds the selected model", async (
 		const freshEmpty = new ModelRegistry(auth, join(dir, "models.yml"));
 		expect(freshEmpty.find("plexus", "selected")).toBeUndefined();
 	} finally {
-		server.stop(true);
+		await server.stop(true);
 		registry.clearSourceRegistrations("ext://plexus-refresh-test");
 		auth.close();
 		setAgentDir(previousDir);
@@ -221,7 +221,7 @@ test("a block OMP rejects is rolled back so other custom providers keep loading"
 		// The live registration still serves the new catalog.
 		expect(registry.find("plexus", "bad")).toBeDefined();
 	} finally {
-		server.stop(true);
+		await server.stop(true);
 		registry.clearSourceRegistrations(sourceId);
 		auth.close();
 		setAgentDir(previousDir);
@@ -277,7 +277,7 @@ test("startup registers models.yml rows before any network", async () => {
 		expect(registry.find("plexus", "from-file")?.contextWindow).toBe(123_000);
 		expect(registry.find("plexus", "remote")).toBeUndefined();
 	} finally {
-		server.stop(true);
+		await server.stop(true);
 		registry.clearSourceRegistrations(sourceId);
 		auth.close();
 		setAgentDir(previousDir);
@@ -315,7 +315,7 @@ test("first run without models.yml fetches the catalog before startup finishes",
 			"default-model",
 		]);
 	} finally {
-		server.stop(true);
+		await server.stop(true);
 		registry.clearSourceRegistrations(sourceId);
 		auth.close();
 		setAgentDir(previousDir);
@@ -368,7 +368,7 @@ test("anthropic and judge rows keep their own baseUrls with the extension loaded
 		expect(judge?.kind).toBe("judge");
 		expect(judge?.baseUrl).toBe(root);
 	} finally {
-		server.stop(true);
+		await server.stop(true);
 		registry.clearSourceRegistrations(sourceId);
 		auth.close();
 		setAgentDir(previousDir);

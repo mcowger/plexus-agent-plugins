@@ -63,7 +63,6 @@ import {
 	getModelsUrl,
 	getSuppressedModels,
 	resolveApiKey,
-	saveBaseUrl,
 } from "./config.ts";
 import type { ContextPolicy } from "./context-policy.ts";
 import { normalizeMalformedFunctionCall } from "./gemini-malformed-retry.ts";

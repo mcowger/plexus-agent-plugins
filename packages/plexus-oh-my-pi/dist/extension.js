@@ -1,17 +1,12 @@
 // @bun
 var __defProp = Object.defineProperty;
 var __commonJS = (cb, mod) => () => (mod || cb((mod = { exports: {} }).exports, mod), mod.exports);
-var __returnValue = (v) => v;
-function __exportSetter(name, newValue) {
-  this[name] = __returnValue.bind(null, newValue);
-}
 var __export = (target, all) => {
   for (var name in all)
     __defProp(target, name, {
       get: all[name],
       enumerable: true,
-      configurable: true,
-      set: __exportSetter.bind(all, name)
+      configurable: true
     });
 };
 var __esm = (fn, res, err) => () => {
@@ -3231,7 +3226,7 @@ function errorCode(expected, data) {
 }
 var MISSING, OmpErrors, TraversalError, OmpTypeError;
 var init_errors = __esm(() => {
-  MISSING = Symbol("omptype.missing");
+  MISSING = /* @__PURE__ */ Symbol("omptype.missing");
   OmpErrors = class OmpErrors {
     #path;
     #expected;
@@ -5284,21 +5279,21 @@ var IR_BRAND, kMorph, kMorphOwner, kAlias, kAliasOwner, kSimple, kSimpleOwner, o
 var init_ir = __esm(() => {
   init_errors();
   init_keywords();
-  IR_BRAND = Symbol("omptype.schema");
-  kMorph = Symbol("omptype.hasMorph");
-  kMorphOwner = Symbol("omptype.hasMorphOwner");
-  kAlias = Symbol("omptype.hasAlias");
-  kAliasOwner = Symbol("omptype.hasAliasOwner");
-  kSimple = Symbol("omptype.simple");
-  kSimpleOwner = Symbol("omptype.simpleOwner");
-  operators = Object.create(null);
+  IR_BRAND = /* @__PURE__ */ Symbol("omptype.schema");
+  kMorph = /* @__PURE__ */ Symbol("omptype.hasMorph");
+  kMorphOwner = /* @__PURE__ */ Symbol("omptype.hasMorphOwner");
+  kAlias = /* @__PURE__ */ Symbol("omptype.hasAlias");
+  kAliasOwner = /* @__PURE__ */ Symbol("omptype.hasAliasOwner");
+  kSimple = /* @__PURE__ */ Symbol("omptype.simple");
+  kSimpleOwner = /* @__PURE__ */ Symbol("omptype.simpleOwner");
+  operators = /* @__PURE__ */ Object.create(null);
   for (const v of ["|", "&", "(", ")", "[", "]", "=", "?", "%", ",", "#", "<", ">", "<=", ">=", "=="]) {
     operators[v] = { t: "op", v };
   }
   CMP = { "<": true, "<=": true, ">": true, ">=": true };
   THIS_ONLY_RESOLVERS = new WeakSet;
   stringDefCache = new Map;
-  nonUnit = Symbol("non-primitive-unit");
+  nonUnit = /* @__PURE__ */ Symbol("non-primitive-unit");
 });
 // ../../node_modules/.bun/@oh-my-pi+omptype@19.4.9/node_modules/@oh-my-pi/omptype/src/jsonschema/subschema-keywords.ts
 function subschemaKind(keyword) {
@@ -5363,13 +5358,10 @@ var init_plan = __esm(() => {
 });
 
 // ../../node_modules/.bun/@oh-my-pi+omptype@19.4.9/node_modules/@oh-my-pi/omptype/src/jsonschema/interpret.ts
-var kAnyOf, kOneOf;
 var init_interpret = __esm(() => {
   init_errors();
   init_plan();
   init_runtime();
-  kAnyOf = Symbol("omptype.jsonschema.anyOfTag");
-  kOneOf = Symbol("omptype.jsonschema.oneOfTag");
 });
 
 // ../../node_modules/.bun/@oh-my-pi+omptype@19.4.9/node_modules/@oh-my-pi/omptype/src/jsonschema/pattern.ts
@@ -6164,7 +6156,7 @@ class Builder {
     return typeof key === "string" && IDENT.test(key) ? `${base}.${key}` : `${base}[${this.lit(key)}]`;
   }
   pathExpr(segs) {
-    const parts = segs.map((seg) => ("s" in seg) ? this.lit(seg.s) : seg.d);
+    const parts = segs.map((seg) => "s" in seg ? this.lit(seg.s) : seg.d);
     return `[${parts.join(",")}]`;
   }
   storedPathExpr(segs) {
@@ -6935,7 +6927,7 @@ var init_compile = __esm(() => {
   init_ir();
   own2 = Object.prototype.hasOwnProperty;
   IDENT = /^[A-Za-z_$][\w$]*$/;
-  kWalk = Symbol("omptype.boundWalk");
+  kWalk = /* @__PURE__ */ Symbol("omptype.boundWalk");
   compiledCache = new WeakMap;
   allowsCache = new WeakMap;
 });
@@ -9518,10 +9510,10 @@ var init_type = __esm(() => {
   init_keywords();
   useAssignability(isSubtype);
   Type = Object.defineProperty(function Type() {}, Symbol.hasInstance, {
-    value: (value) => (typeof value === "function" || typeof value === "object" && value !== null) && (IR_BRAND in value)
+    value: (value) => (typeof value === "function" || typeof value === "object" && value !== null) && IR_BRAND in value
   });
-  kBase = Symbol("omptype.base");
-  kSteps = Symbol("omptype.steps");
+  kBase = /* @__PURE__ */ Symbol("omptype.base");
+  kSteps = /* @__PURE__ */ Symbol("omptype.steps");
   EMPTY_STEPS = [];
   EMPTY_META = {};
   ARK_COMPAT_SCOPE = Object.freeze({ internal: Object.freeze({ name: "ark" }) });
@@ -9898,8 +9890,8 @@ Right: ${rightExpression}`);
   });
   Object.setPrototypeOf(typeMethods, Function.prototype);
   Object.defineProperty(typeMethods, "bind", { value: undefined });
-  kIntersections = Symbol("omptype.intersections");
-  GENERIC_META = Symbol("omptype.generic");
+  kIntersections = /* @__PURE__ */ Symbol("omptype.intersections");
+  GENERIC_META = /* @__PURE__ */ Symbol("omptype.generic");
   matchBuilder = createMatchParser({
     parse: (definition) => type.raw(definition),
     branches: []
@@ -10164,7 +10156,7 @@ Right: ${rightExpression}`);
     true: makeType({ k: "lit", v: true }, [], {}),
     false: makeType({ k: "lit", v: false }, [], {})
   });
-  MODULE_SCOPE = Symbol("omptype.moduleScope");
+  MODULE_SCOPE = /* @__PURE__ */ Symbol("omptype.moduleScope");
   ((scope) => {
     function define(definitions) {
       return definitions;
@@ -11084,7 +11076,7 @@ var init_collapse = __esm(() => {
   };
   REVIEWED_COLLAPSE_TABLES = buildCompiledTables();
   dynamicAliasIndexes = new Map;
-  kAliasIndex = Symbol("compat-collapse.aliasIndex");
+  kAliasIndex = /* @__PURE__ */ Symbol("compat-collapse.aliasIndex");
 });
 
 // ../../node_modules/.bun/@oh-my-pi+pi-catalog@19.4.9/node_modules/@oh-my-pi/pi-catalog/src/model-catalog-format.ts
@@ -11245,7 +11237,7 @@ function getBundledModels(provider) {
   const models = getProviderModels(provider);
   return models ? Array.from(models.values()) : [];
 }
-var catalog, bundledProviders, bundledProviderSet, modelRegistry, bundledSlices, kSliceProvider, emptySlice;
+var catalog, bundledProviders, bundledProviderSet, modelRegistry, bundledSlices, emptySlice;
 var init_models2 = __esm(() => {
   init_taxonomy();
   init_hosts();
@@ -11257,7 +11249,6 @@ var init_models2 = __esm(() => {
   bundledProviderSet = new Set(bundledProviders);
   modelRegistry = new Map;
   bundledSlices = new Map;
-  kSliceProvider = Symbol("bundledSlice.provider");
   emptySlice = Object.freeze([]);
 });
 
@@ -16633,7 +16624,7 @@ var init_cursor = __esm(() => {
   CursorDecodedResponseSchema = type({
     models: ResilientCursorModelsSchema.default(() => [])
   });
-  CURSOR_RPC_UNIMPLEMENTED = Symbol("cursor-rpc-unimplemented");
+  CURSOR_RPC_UNIMPLEMENTED = /* @__PURE__ */ Symbol("cursor-rpc-unimplemented");
   CURSOR_REASONING_PARAMETER_IDS = new Set([
     "effort",
     "reasoning",
@@ -17744,9 +17735,9 @@ var require_identity = __commonJS(function(exports) {
 // ../../node_modules/.bun/yaml@2.9.1/node_modules/yaml/dist/visit.js
 var require_visit = __commonJS(function(exports) {
   var identity = require_identity();
-  var BREAK = Symbol("break visit");
-  var SKIP = Symbol("skip children");
-  var REMOVE = Symbol("remove node");
+  var BREAK = /* @__PURE__ */ Symbol("break visit");
+  var SKIP = /* @__PURE__ */ Symbol("skip children");
+  var REMOVE = /* @__PURE__ */ Symbol("remove node");
   function visit(node, visitor) {
     const visitor_ = initVisitor(visitor);
     if (identity.isDocument(node)) {
@@ -18415,7 +18406,7 @@ var require_createNode = __commonJS(function(exports) {
           ref.node = node;
         return node;
       }
-      tagObj = value instanceof Map ? schema[identity.MAP] : (Symbol.iterator in Object(value)) ? schema[identity.SEQ] : schema[identity.MAP];
+      tagObj = value instanceof Map ? schema[identity.MAP] : Symbol.iterator in Object(value) ? schema[identity.SEQ] : schema[identity.MAP];
     }
     if (onTagObj) {
       onTagObj(tagObj);
@@ -22838,7 +22829,7 @@ var require_cst_scalar = __commonJS(function(exports) {
 
 // ../../node_modules/.bun/yaml@2.9.1/node_modules/yaml/dist/parse/cst-stringify.js
 var require_cst_stringify = __commonJS(function(exports) {
-  var stringify = (cst) => ("type" in cst) ? stringifyToken(cst) : stringifyItem(cst);
+  var stringify = (cst) => "type" in cst ? stringifyToken(cst) : stringifyItem(cst);
   function stringifyToken(token) {
     switch (token.type) {
       case "block-scalar": {
@@ -22896,9 +22887,9 @@ var require_cst_stringify = __commonJS(function(exports) {
 
 // ../../node_modules/.bun/yaml@2.9.1/node_modules/yaml/dist/parse/cst-visit.js
 var require_cst_visit = __commonJS(function(exports) {
-  var BREAK = Symbol("break visit");
-  var SKIP = Symbol("skip children");
-  var REMOVE = Symbol("remove item");
+  var BREAK = /* @__PURE__ */ Symbol("break visit");
+  var SKIP = /* @__PURE__ */ Symbol("skip children");
+  var REMOVE = /* @__PURE__ */ Symbol("remove item");
   function visit(cst, visitor) {
     if ("type" in cst && cst.type === "document")
       cst = { start: cst.start, value: cst.value };
@@ -22962,7 +22953,7 @@ var require_cst = __commonJS(function(exports) {
   var DOCUMENT = "\x02";
   var FLOW_END = "\x18";
   var SCALAR = "\x1F";
-  var isCollection = (token) => !!token && ("items" in token);
+  var isCollection = (token) => !!token && "items" in token;
   var isScalar = (token) => !!token && (token.type === "scalar" || token.type === "single-quoted-scalar" || token.type === "double-quoted-scalar" || token.type === "block-scalar");
   function prettyToken(token) {
     switch (token) {
@@ -24972,7 +24963,9 @@ async function fetchPlexusModels(apiKey, modelsUrl, timeoutMs = DEFAULT_MODELS_F
     if (signal?.aborted)
       throw err;
     if (err instanceof Error && err.name === "AbortError") {
-      throw new Error(`Plexus models fetch timed out after ${timeoutMs}ms`);
+      throw new Error(`Plexus models fetch timed out after ${timeoutMs}ms`, {
+        cause: err
+      });
     }
     throw err;
   } finally {
@@ -26783,7 +26776,6 @@ var pinnedDbs = new Map;
 var READ_ROW_CACHE_MAX = 64;
 var readRowCache = new LRUCache3({ max: READ_ROW_CACHE_MAX });
 var parsedPayloads = new LRUCache3({ max: READ_ROW_CACHE_MAX });
-var kReadGeneration = Symbol("modelCache.readGeneration");
 var MaterializedModel = type({
   id: "string > 0",
   name: "string > 0",
@@ -26812,7 +26804,6 @@ import { logger as logger5, VERSION as VERSION2 } from "@oh-my-pi/pi-utils";
 init_id();
 init_reference();
 var candidateCache = new Map;
-var kResolvedMetrics = Symbol("metrics.resolved");
 
 // ../../node_modules/.bun/@oh-my-pi+pi-catalog@19.4.9/node_modules/@oh-my-pi/pi-catalog/src/model-manager.ts
 init_models2();
@@ -27899,7 +27890,7 @@ function indexPublishedEffortLadders(payload) {
   }
   return index;
 }
-var kPublishedEffortLadders = Symbol("catalog.publishedEffortLadders");
+var kPublishedEffortLadders = /* @__PURE__ */ Symbol("catalog.publishedEffortLadders");
 async function loadPublishedEffortLadders(fetchImpl) {
   const payload = await fetchWellKnownModels(fetchImpl);
   if (!isRecord(payload))
@@ -31676,7 +31667,7 @@ var MODELS_DEV_PROVIDER_DESCRIPTORS = [
   }),
   openAiCompletionsDescriptor("modular", "modular", "https://api.modular.com/v1")
 ];
-var MODELS_DEV_DESCRIPTORS_BY_PROVIDER = Object.create(null);
+var MODELS_DEV_DESCRIPTORS_BY_PROVIDER = /* @__PURE__ */ Object.create(null);
 for (const descriptor of MODELS_DEV_PROVIDER_DESCRIPTORS) {
   (MODELS_DEV_DESCRIPTORS_BY_PROVIDER[descriptor.providerId] ??= []).push(descriptor);
 }

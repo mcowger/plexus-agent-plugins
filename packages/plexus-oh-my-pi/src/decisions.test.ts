@@ -110,7 +110,7 @@ test("discovers Decisions aliases as judges and sends System One requests throug
 			questions,
 		});
 	} finally {
-		server.stop(true);
+		await server.stop(true);
 		registry.clearSourceRegistrations("ext://plexus-judge-test");
 		auth.close();
 		setAgentDir(previousDir);

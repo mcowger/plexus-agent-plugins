@@ -378,7 +378,7 @@ describe("session identity headers", () => {
 		rmSync(agentDir, { recursive: true, force: true });
 	});
 
-	function loadExtension() {
+	async function loadExtension() {
 		const handlers = new Map<
 			string,
 			Array<(event: unknown, ctx: unknown) => unknown>
@@ -395,7 +395,7 @@ describe("session identity headers", () => {
 			registerCommand: () => {},
 			setModel: async () => true,
 		} as unknown as ExtensionAPI;
-		plexusExtension(pi);
+		await plexusExtension(pi);
 		return handlers;
 	}
 
@@ -432,7 +432,7 @@ describe("session identity headers", () => {
 	}
 
 	test("session_start resolves a sub-agent identity from parentSession", async () => {
-		const handlers = loadExtension();
+		const handlers = await loadExtension();
 		await fireAll(handlers, "session_start", sessionCtx(AGENT_ID, ROOT_ID));
 		const headers: Record<string, string | null> = {};
 		const headerHandler = handlers.get("before_provider_headers")?.[0];
@@ -448,7 +448,7 @@ describe("session identity headers", () => {
 	});
 
 	test("a root session stamps session_id only", async () => {
-		const handlers = loadExtension();
+		const handlers = await loadExtension();
 		await fireAll(handlers, "session_start", sessionCtx(ROOT_ID, undefined));
 
 		const headers: Record<string, string | null> = {};
@@ -460,7 +460,7 @@ describe("session identity headers", () => {
 	});
 
 	test("non-plexus models never see identity headers", async () => {
-		const handlers = loadExtension();
+		const handlers = await loadExtension();
 		await fireAll(handlers, "session_start", sessionCtx(AGENT_ID, ROOT_ID));
 
 		const headers: Record<string, string | null> = {};
@@ -475,7 +475,7 @@ describe("session identity headers", () => {
 	});
 
 	test("no session_start means no identity and no headers", async () => {
-		const handlers = loadExtension();
+		const handlers = await loadExtension();
 		const headers: Record<string, string | null> = {};
 		await handlers.get("before_provider_headers")?.[0]?.(
 			{ type: "before_provider_headers", headers },
@@ -522,7 +522,7 @@ describe("cross-session policy isolation", () => {
 		rmSync(agentDir, { recursive: true, force: true });
 	});
 
-	function createSession() {
+	async function createSession() {
 		const handlers = new Map<
 			string,
 			Array<(event: unknown, ctx: unknown) => unknown>
@@ -564,7 +564,7 @@ describe("cross-session policy isolation", () => {
 				return true;
 			},
 		} as unknown as ExtensionAPI;
-		plexusExtension(pi);
+		await plexusExtension(pi);
 		const fire = async (event: string, payload: unknown, ctx: unknown) => {
 			for (const handler of handlers.get(event) ?? [])
 				await handler(payload, ctx);
@@ -579,8 +579,8 @@ describe("cross-session policy isolation", () => {
 	};
 
 	test("a parent's model change never swaps a child session's model", async () => {
-		const parent = createSession();
-		const child = createSession();
+		const parent = await createSession();
+		const child = await createSession();
 
 		// Child starts on its configured model; parent is already on gpt-6.1-sol.
 		await parent.fire(
@@ -641,7 +641,7 @@ describe("cross-session policy isolation", () => {
 			setModel: async () => true,
 			getThinkingLevel: () => "high",
 		} as unknown as ExtensionAPI;
-		plexusExtension(pi);
+		await plexusExtension(pi);
 
 		const handler = handlers.get("before_provider_request")?.[0];
 		expect(handler).toBeDefined();

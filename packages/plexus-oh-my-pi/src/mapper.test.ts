@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { convertToOhMyPiModels, descriptorToOhMyPiModel } from "./mapper.ts";
 
+/** `thinking` exists on only some members of the mapper's return union. */
+const thinkingOf = (model: object | undefined) =>
+	(model as { thinking?: unknown } | undefined)?.thinking;
+
 describe("descriptorToOhMyPiModel", () => {
 	test("retains provider so Oh My Pi can select Plexus defaults", () => {
 		const model = descriptorToOhMyPiModel({
@@ -123,15 +127,15 @@ describe("descriptorToOhMyPiModel", () => {
 			],
 			"https://plexus.example/v1",
 		);
-		expect(model.contextWindow).toBe(1_050_000);
-		expect(model.cost.longContext).toEqual({
+		expect(model?.contextWindow).toBe(1_050_000);
+		expect(model?.cost.longContext).toEqual({
 			inputThreshold: 500_000,
 			input: 3,
 			output: 2,
 			cacheRead: 0,
 			cacheWrite: 0,
 		});
-		expect(model.cost.tiers?.map((t) => t.inputTokensAbove)).toEqual([
+		expect(model?.cost.tiers?.map((t) => t.inputTokensAbove)).toEqual([
 			700_000, 500_000,
 		]);
 	});
@@ -149,10 +153,10 @@ describe("descriptorToOhMyPiModel", () => {
 			],
 			"https://plexus.example/v1",
 		);
-		expect(models[0].cost.longContext).toBeUndefined();
-		expect(models[1].cost.longContext).toBeUndefined();
-		expect(models[2].contextWindow).toBe(100_000);
-		expect(models[2].cost.longContext?.inputThreshold).toBe(272_000);
+		expect(models[0]?.cost.longContext).toBeUndefined();
+		expect(models[1]?.cost.longContext).toBeUndefined();
+		expect(models[2]?.contextWindow).toBe(100_000);
+		expect(models[2]?.cost.longContext?.inputThreshold).toBe(272_000);
 	});
 
 	test("surfaces server effort values as explicit thinking", () => {
@@ -170,7 +174,7 @@ describe("descriptorToOhMyPiModel", () => {
 			effortValues: ["minimal", "low", "medium", "high", "xhigh", "max"],
 		});
 
-		expect(model.thinking).toEqual({
+		expect(thinkingOf(model)).toEqual({
 			mode: "effort",
 			efforts: ["minimal", "low", "medium", "high", "xhigh", "max"],
 		});
@@ -200,16 +204,16 @@ describe("descriptorToOhMyPiModel", () => {
 				],
 				"https://plexus.example/v1",
 			);
-			expect(off.reasoning).toBe(true);
-			expect(off.thinking).toEqual({
+			expect(off?.reasoning).toBe(true);
+			expect(thinkingOf(off)).toEqual({
 				mode: "effort",
 				efforts: ["low", "high"],
 			});
-			expect(off.compat).toMatchObject({
+			expect(off?.compat).toMatchObject({
 				supportsStrictMode: true,
 				reasoningDisableMode: "none-effort",
 			});
-			expect(withoutOff.compat?.reasoningDisableMode).toBeUndefined();
+			expect(withoutOff?.compat?.reasoningDisableMode).toBeUndefined();
 		},
 	);
 
@@ -228,7 +232,7 @@ describe("descriptorToOhMyPiModel", () => {
 			effortValues: ["off", "low", "high", "max"],
 		});
 
-		expect(model.thinking).toEqual({
+		expect(thinkingOf(model)).toEqual({
 			mode: "effort",
 			efforts: ["low", "high", "max"],
 		});
@@ -253,7 +257,7 @@ describe("descriptorToOhMyPiModel", () => {
 			effortValues: ["minimal", "low", "medium", "high", "xhigh"],
 		});
 
-		expect(model.thinking).toEqual({
+		expect(thinkingOf(model)).toEqual({
 			mode: "effort",
 			efforts: ["minimal", "low", "medium", "high", "xhigh"],
 		});
@@ -278,7 +282,7 @@ describe("descriptorToOhMyPiModel", () => {
 			effortValues: ["low", "medium", "high"],
 		});
 
-		expect(model.thinking).toEqual({
+		expect(thinkingOf(model)).toEqual({
 			mode: "effort",
 			efforts: ["low", "medium", "high"],
 			effortMap: { medium: "high" },
@@ -328,7 +332,7 @@ describe("descriptorToOhMyPiModel short names", () => {
 		id: "claude-x",
 		name: "Claude Extra Long Name",
 		preferredApi: "openai-completions" as const,
-		provider: "plexus",
+		provider: "plexus" as const,
 		baseUrl: "https://plexus.example.com/v1",
 		reasoning: false,
 		input: ["text" as const],

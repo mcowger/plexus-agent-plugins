@@ -19,7 +19,7 @@ import type { Plugin } from "@opencode/plugin";
 const logCalls: Array<{ level: "info" | "warn" | "error"; message: string }> =
 	[];
 
-mock.module("./log.ts", () => ({
+await mock.module("./log.ts", () => ({
 	createLogger: () => ({
 		info: (message: string) => logCalls.push({ level: "info", message }),
 		warn: (message: string) => logCalls.push({ level: "warn", message }),
@@ -27,7 +27,7 @@ mock.module("./log.ts", () => ({
 	}),
 }));
 
-mock.module("./cache.ts", () => ({
+await mock.module("./cache.ts", () => ({
 	getDir: () => "/tmp/plexus-opencode-v2-test",
 	filterCachedModels: (models: unknown[]) => models,
 	readCachedModels: async () => null,

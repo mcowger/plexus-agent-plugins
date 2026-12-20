@@ -2,7 +2,7 @@
 	"name": "plexus-agent-plugins",
 	"version": "2.1.2",
 	"type": "module",
-	"packageManager": "bun@1.4.5",
+	"packageManager": "bun@1.5.0",
 	"private": true,
 	"workspaces": [
 		"packages/plexus-models",
@@ -12,18 +12,15 @@
 	],
 	"scripts": {
 		"build": "bun run --cwd packages/plexus-pi build.ts && bun run --cwd packages/plexus-oh-my-pi build.ts && bun run --cwd packages/plexus-opencode-v2 build.ts",
-		"test": "bun test --isolate packages/plexus-models/src packages/plexus-pi/src packages/plexus-oh-my-pi/src packages/plexus-opencode-v2/src",
+		"test": "bun test --parallel",
 		"format": "bun fmt",
 		"format:check": "bun fmt --check",
-		"postinstall": "command -v lefthook >/dev/null 2>&1 && lefthook install || true",
+		"postinstall": "git config core.hooksPath .githooks 2>/dev/null || true",
 		"sync-versions": "bun scripts/sync-versions.ts",
-		"release": "bun scripts/release.ts"
+		"release": "bun scripts/release.ts",
+		"ci": "bun check && bun lint && bun fmt --check && bun run test"
 	},
 	"devDependencies": {
-		"@types/bun": "latest",
-		"lefthook": "latest"
-	},
-	"peerDependencies": {
-		"typescript": "^7.0.2"
+		"@types/bun": "latest"
 	}
 }

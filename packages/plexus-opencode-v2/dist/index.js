@@ -94,7 +94,9 @@ async function fetchPlexusModels(apiKey, modelsUrl, timeoutMs = DEFAULT_MODELS_F
     if (signal?.aborted)
       throw err;
     if (err instanceof Error && err.name === "AbortError") {
-      throw new Error(`Plexus models fetch timed out after ${timeoutMs}ms`);
+      throw new Error(`Plexus models fetch timed out after ${timeoutMs}ms`, {
+        cause: err
+      });
     }
     throw err;
   } finally {
@@ -1418,7 +1420,7 @@ var plugin_default = Plugin.define({
 });
 
 // src/index.ts
-var src_default = plugin_default;
+var index_default = plugin_default;
 export {
   ANTHROPIC_PKG,
   CACHE_VERSION,
@@ -1445,7 +1447,7 @@ export {
   SessionPolicyStore,
   apiBase,
   buildModels,
-  src_default as default,
+  index_default as default,
   effectiveContextWindow,
   filterCachedModels,
   formatContextStatus,

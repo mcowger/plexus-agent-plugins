@@ -13,9 +13,9 @@ const AGENT_ID = "01a249ad-e3a4-7000-8000-00000000000e";
 type Handler = (event: unknown, ctx: unknown) => unknown;
 
 /** Runs plexusExtension against a fake pi and returns its request handler. */
-function loadBeforeProviderRequest(): Handler {
+async function loadBeforeProviderRequest(): Promise<Handler> {
 	const handlers = new Map<string, Handler>();
-	plexusExtension({
+	await plexusExtension({
 		on(event: string, handler: Handler) {
 			handlers.set(event, handler);
 		},
@@ -51,7 +51,7 @@ function makeRoot(dir: string): { rootFile: string; agentDir: string } {
 	return { rootFile, agentDir };
 }
 
-test("stamps the sub-agent identity into openai-completions payloads", () => {
+test("stamps the sub-agent identity into openai-completions payloads", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "plexus-stamp-"));
 	setAgentDir(dir);
 	resetConfigCache();
@@ -60,7 +60,7 @@ test("stamps the sub-agent identity into openai-completions payloads", () => {
 		const agentFile = join(agentDir, `${AGENT_ID}.jsonl`);
 		writeFileSync(agentFile, "");
 
-		const stamped = loadBeforeProviderRequest()(
+		const stamped = (await loadBeforeProviderRequest())(
 			{
 				type: "before_provider_request",
 				payload: { model: "m", messages: [] },
@@ -78,13 +78,13 @@ test("stamps the sub-agent identity into openai-completions payloads", () => {
 	}
 });
 
-test("leaves payloads unstamped for apis without a payload hook", () => {
+test("leaves payloads unstamped for apis without a payload hook", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "plexus-stamp-"));
 	setAgentDir(dir);
 	resetConfigCache();
 	try {
 		const { rootFile } = makeRoot(dir);
-		const result = loadBeforeProviderRequest()(
+		const result = (await loadBeforeProviderRequest())(
 			{
 				type: "before_provider_request",
 				payload: { model: "m", messages: [] },
@@ -98,13 +98,13 @@ test("leaves payloads unstamped for apis without a payload hook", () => {
 	}
 });
 
-test("stamps root sessions with session_id only", () => {
+test("stamps root sessions with session_id only", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "plexus-stamp-"));
 	setAgentDir(dir);
 	resetConfigCache();
 	try {
 		const { rootFile } = makeRoot(dir);
-		const stamped = loadBeforeProviderRequest()(
+		const stamped = (await loadBeforeProviderRequest())(
 			{ type: "before_provider_request", payload: {} },
 			sessionContext(ROOT_ID, rootFile, "openai-responses"),
 		) as Record<string, unknown>;

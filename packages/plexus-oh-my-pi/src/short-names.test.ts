@@ -108,7 +108,7 @@ test("/plexus short-names persists, reloads, and spares judge models", async () 
 		await command.handler("short-names", context);
 		expect(getUseShortNames()).toBe(false);
 	} finally {
-		server.stop(true);
+		await server.stop(true);
 		registry.clearSourceRegistrations("ext://plexus-short-names");
 		auth.close();
 		setAgentDir(previousDir);

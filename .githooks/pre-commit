@@ -1,0 +1,16 @@
+#!/bin/sh
+# Installed by `bun install` (postinstall sets core.hooksPath to .githooks).
+set -e
+
+bun check
+bun lint --staged
+bun fmt --staged
+
+# dist/ is committed: rebuild it whenever package sources are staged.
+if git diff --cached --name-only --diff-filter=ACMR |
+	grep -qE '^packages/(plexus-models|plexus-pi|plexus-oh-my-pi|plexus-opencode-v2)/src/.*\.ts$'; then
+	bun run build
+	git add packages/plexus-pi/dist/extension.js \
+		packages/plexus-oh-my-pi/dist/extension.js \
+		packages/plexus-opencode-v2/dist/index.js
+fi

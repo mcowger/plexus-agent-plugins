@@ -26,7 +26,7 @@
  *   /plexus status  — show effective configuration and catalog state
  */
 
-import type { Api, Model, OAuthLoginCallbacks } from "@oh-my-pi/pi-ai";
+import type { Api, OAuthLoginCallbacks } from "@oh-my-pi/pi-ai";
 // Type-only — erased at runtime, never resolved by the module loader
 import type {
 	ExtensionAPI,

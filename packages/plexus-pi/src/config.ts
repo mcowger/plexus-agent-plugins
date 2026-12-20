@@ -124,7 +124,9 @@ export function getConfigSync(): PlexusConfig {
 			) as PlexusConfig;
 			return cachedConfig;
 		}
-	} catch {}
+	} catch {
+		// unreadable or invalid config: fall through to defaults
+	}
 	cachedConfig = {};
 	return cachedConfig;
 }

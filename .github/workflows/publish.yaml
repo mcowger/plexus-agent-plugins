@@ -17,9 +17,12 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.4
+          bun-version: 1.5.0
 
       - run: bun install
+
+      - name: Typecheck, lint, format and test
+        run: bun run ci
 
       - name: Sync versions from tag
         run: bun scripts/sync-versions.ts ${GITHUB_REF_NAME#v}

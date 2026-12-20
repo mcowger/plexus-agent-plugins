@@ -40,6 +40,7 @@ async function drain(
 	stream: AsyncIterable<AssistantMessageEvent>,
 ): Promise<void> {
 	for await (const _event of stream) {
+		// drain
 	}
 }
 
@@ -281,7 +282,7 @@ describe("Oh My Pi Plexus provider registration (apiKeyEnv)", () => {
 					},
 					registerCommand() {},
 				} as unknown as ExtensionAPI;
-				plexusExtension(pi);
+				await plexusExtension(pi);
 				expect(await authStorage.keys.get("plexus")).toBe(RESOLVED_API_KEY);
 				expect(authStorage.credentials.get("plexus")).toMatchObject({
 					key: "saved-key",
@@ -366,7 +367,7 @@ describe("Oh My Pi Plexus provider registration (apiKeyEnv)", () => {
 		Bun.env[ENV_API_KEY] = RESOLVED_API_KEY;
 		let command: Parameters<ExtensionAPI["registerCommand"]>[1] | undefined;
 		let message = "";
-		plexusExtension({
+		await plexusExtension({
 			on() {},
 			registerProvider() {},
 			registerCommand(_name: string, config: typeof command) {

@@ -353,7 +353,7 @@ After cloning, install dependencies to set up the pre-commit hook:
 bun install
 ```
 
-The pre-commit hook (via lefthook) rebuilds the active dist artifacts automatically whenever source files change. After committing, reload/restart your agent.
+The pre-commit hook (`.githooks/pre-commit`) rebuilds the active dist artifacts automatically whenever source files change. After committing, reload/restart your agent.
 
 ## Archived adapters
 

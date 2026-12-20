@@ -16,7 +16,7 @@ import { CONTEXT_BUDGET_OPTION } from "./session-policy.ts";
 // plugin module is imported.
 // ---------------------------------------------------------------------------
 
-mock.module("./log.ts", () => ({
+await mock.module("./log.ts", () => ({
 	createLogger: () => ({
 		info: () => {},
 		warn: () => {},
@@ -24,7 +24,7 @@ mock.module("./log.ts", () => ({
 	}),
 }));
 
-mock.module("./cache.ts", () => ({
+await mock.module("./cache.ts", () => ({
 	getDir: () => "/tmp/plexus-opencode-v2-policy-test",
 	filterCachedModels: (models: unknown[]) => models,
 	readCachedModels: async () => null,

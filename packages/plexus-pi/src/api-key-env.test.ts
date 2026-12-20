@@ -21,7 +21,6 @@ import {
 	getApiKeyEnvName,
 	getBaseUrl,
 	getEnvApiKey,
-	isApiKeyEnvExplicit,
 	resetConfigCache,
 	resolveApiKey,
 } from "./config.ts";
@@ -193,9 +192,9 @@ describe("native provider registration", () => {
 	test("registers a native provider with api-key auth and no OAuth", async () => {
 		const provider = await captureProvider();
 		expect(provider.id).toBe("plexus");
-		expect(provider.auth.apiKey?.login).toBeFunction();
+		expect(typeof provider.auth.apiKey?.login).toBe("function");
 		expect(provider.auth.oauth).toBeUndefined();
-		expect(provider.refreshModels).toBeFunction();
+		expect(typeof provider.refreshModels).toBe("function");
 	});
 
 	test("aborts registration when an explicit apiKeyEnv is missing", async () => {
@@ -268,9 +267,9 @@ describe("/login plexus", () => {
 	}
 
 	test("stores a plain api_key credential and the base URL", async () => {
-		const login = (await captureProvider()).auth.apiKey?.login;
-		if (!login) throw new Error("expected a login flow");
-		const credential = await login(
+		const auth = (await captureProvider()).auth.apiKey;
+		if (!auth?.login) throw new Error("expected a login flow");
+		const credential = await auth.login(
 			interaction(["https://plexus.example.com/v1/", "  secret  "]),
 		);
 		expect(credential).toEqual({ type: "api_key", key: "secret" });
@@ -278,10 +277,10 @@ describe("/login plexus", () => {
 	});
 
 	test("rejects an empty key without saving the base URL", async () => {
-		const login = (await captureProvider()).auth.apiKey?.login;
-		if (!login) throw new Error("expected a login flow");
+		const auth = (await captureProvider()).auth.apiKey;
+		if (!auth?.login) throw new Error("expected a login flow");
 		await expect(
-			login(interaction(["https://plexus.example.com", "  "])),
+			auth.login(interaction(["https://plexus.example.com", "  "])),
 		).rejects.toThrow(/API key is required/);
 		expect(getBaseUrl()).toBeNull();
 	});

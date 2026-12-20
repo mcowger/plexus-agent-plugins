@@ -542,7 +542,9 @@ export async function fetchPlexusModels(
 		// Caller cancellation propagates unchanged so hosts can detect their own abort.
 		if (signal?.aborted) throw err;
 		if (err instanceof Error && err.name === "AbortError") {
-			throw new Error(`Plexus models fetch timed out after ${timeoutMs}ms`);
+			throw new Error(`Plexus models fetch timed out after ${timeoutMs}ms`, {
+				cause: err,
+			});
 		}
 		throw err;
 	} finally {

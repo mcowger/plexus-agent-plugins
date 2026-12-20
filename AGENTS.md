@@ -46,7 +46,7 @@ Keep `plexus-pi` and `plexus-oh-my-pi` as separate packages so a change in eithe
 - `plexus-models` has **zero** imports from any host framework. It is plain TypeScript.
 - Each host package imports `plexus-models` via a relative path (`../../plexus-models/src/index.ts`), not a package specifier. No build step or workspace resolution required during development.
 - Host-framework imports should be `import type` unless runtime metadata/functions are required. Runtime host imports must be listed as `external` in the package `build.ts` so the end user's agent runtime resolves them.
-- `dist/` artifacts are committed to the repo and are what the host agent loads. They are rebuilt automatically by the lefthook pre-commit hook whenever source files change.
+- `dist/` artifacts are committed to the repo and are what the host agent loads. They are rebuilt automatically by the `.githooks/pre-commit` hook whenever source files change.
 - The API key is stored in the host agent's own credential store. It is never written to a separate file or read from an env var at runtime (env vars are supported as an override, but not the primary storage).
 - Session identity (root/agent id resolution from a parent chain, `x-plexus-*` header setting) lives in `plexus-models/src/session-identity.ts` and is shared by every host. Host packages must not import from each other's `src/`; only OMP's file-layout resolution and payload stamping stay in `plexus-oh-my-pi`.
 - Both adapters recognize `PLEXUS_API_URL` and `PLEXUS_BASE_URL` for the Plexus URL; `PLEXUS_API_URL` wins when both are set. Both recognize `PLEXUS_API_KEY` for the API key.
@@ -54,16 +54,23 @@ Keep `plexus-pi` and `plexus-oh-my-pi` as separate packages so a change in eithe
 
 ## Toolchain
 
-Bun 1.4.4 is the only toolchain: package manager, bundler, test runner, and
-formatter. Do not add Node-based or Biome-based tooling.
+Bun 1.5.0 is the only toolchain: package manager, bundler, test runner,
+type checker (`bun check`), linter (`bun lint`), and formatter. Do not add
+Node-based, Biome-, ESLint-, or Prettier-based tooling, and do not add the
+`typescript` package (it is only needed for editor support).
 
 ```sh
-bun install          # also installs the lefthook pre-commit hook
-bun test             # bun:test, all host packages
+bun install          # also points git at .githooks (pre-commit)
+bun run test         # bun test --parallel (each file isolated), all host packages
+bun check            # type check (tsconfig.json)
+bun lint             # lint, type-aware rules on (bunfig [lint])
+bun run ci           # check + lint + fmt --check + test, as run before publishing
 bun run format       # bun fmt (writes)
 bun run format:check # bun fmt --check (CI-safe, exits 1 on drift)
 bun run build        # bundles all host packages
 ```
+
+Always run tests with `bun run test`: a bare `bun test` shares one module registry across files, so the OMP and pi suites contaminate each other (`--parallel` runs every file in its own global).
 
 Formatter options live in `bunfig.toml` (`[fmt]`): tabs, 80 columns,
 semicolons, Prettier output style. `dist/` and `packages/deprecated/` are
@@ -79,7 +86,7 @@ bun run build
 
 This bundles both host packages. Each `build.ts` produces a single output file that inlines `plexus-models` and keeps the host framework and `node:*` external.
 
-`dist/` artifacts are committed. A lefthook pre-commit hook runs `bun fmt --staged` and the build automatically whenever matching files are staged. Run `bun install` once after cloning to install the hook.
+`dist/` artifacts are committed. The `.githooks/pre-commit` hook runs `bun check`, `bun lint --staged`, `bun fmt --staged`, and the build whenever package sources are staged. Run `bun install` once after cloning; its postinstall sets `core.hooksPath`.
 
 ## Release and publishing
 
@@ -163,7 +170,7 @@ The file schema is stricter than runtime registration, and one schema error disa
 8. Update `scripts/sync-versions.ts` (`PACKAGES` array) to include the new package.
 9. Update `scripts/release.ts` to stage the new `package.json` in the release commit.
 10. Update `.github/workflows/publish.yaml` to add a publish step for the new package.
-11. Add the package to the root workspace and lefthook glob.
+11. Add the package to the root workspace and the source glob in `.githooks/pre-commit`.
 
 ## Plexus API shape
 

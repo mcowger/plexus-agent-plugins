@@ -100,7 +100,7 @@ test("refresh preserves automatic thinking in a real OMP session", async () => {
 			await session.dispose();
 		}
 	} finally {
-		server.stop(true);
+		await server.stop(true);
 		auth.close();
 		setAgentDir(previousDir);
 		resetConfigCache();
