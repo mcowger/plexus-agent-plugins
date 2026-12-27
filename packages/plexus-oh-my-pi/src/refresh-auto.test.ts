@@ -61,7 +61,7 @@ test("refresh preserves automatic thinking in a real OMP session", async () => {
 			cwd: dir,
 			agentDir: dir,
 			authStorage: auth,
-			settings: Settings.isolated({ "async.enabled": false }),
+			settings: Settings.isolated(),
 			sessionManager: SessionManager.inMemory(),
 			disableExtensionDiscovery: true,
 			extensions: [plexusExtension],
