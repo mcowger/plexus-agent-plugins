@@ -1,6 +1,6 @@
 {
 	"name": "plexus-agent-plugins",
-	"version": "2.1.2",
+	"version": "2.2.0",
 	"type": "module",
 	"packageManager": "bun@1.5.0",
 	"private": true,
